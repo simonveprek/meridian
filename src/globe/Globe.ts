@@ -15,6 +15,7 @@ import type { Country, Id, LonLat, Run, SectorId, World, WorldEvent } from '../s
 import { buildPath, densify, ll2v, samplePath, slerp, v2ll } from './geo';
 import type { Path3 } from './geo';
 import { WarLayer } from './war';
+import { Santa } from './santa';
 import type { Theatre } from './war';
 
 export interface Selection { key: number; name: string; modelId: Id | null; num: string | null }
@@ -75,6 +76,10 @@ export class Globe {
   /** 1 where a lane is under an event or carrying well below its normal volume. */
   private edgeHit: Uint8Array;
   private war!: WarLayer;
+  private santa!: Santa;
+  private route!: THREE.Points;
+  private routeHead!: THREE.Points;
+  private routeEdge: number | null = null;
   private warOn = true;
   private linkGain = 1;
   private minorFlow = 0;
@@ -160,7 +165,22 @@ export class Globe {
     this.buildShipments();
     this.buildFlights();
     this.buildLabels();
-    this.war = new WarLayer(this.scene, this.host, this.isLand);
+    this.war = new WarLayer(this.scene, this.host, this.isLand, (id) => {
+      const f = this.featByModel.get(id) ?? this.feats.find((x) => x.name.toLowerCase() === id.toLowerCase());
+      return f ? { center: f.center, sizeKm: f.size * 6371, contains: (at) => geoContains(f.geo, at) } : null;
+    });
+    this.santa = new Santa(this.scene);
+    const rg = new THREE.BufferGeometry();
+    rg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(161 * 3), 3));
+    // A dotted green line, heavy enough to read against the white trade lanes.
+    this.route = new THREE.Points(rg, new THREE.PointsMaterial({ color: 0x4ade80, size: 3.5 * this.dpr, sizeAttenuation: false, transparent: true, depthWrite: false }));
+    this.route.frustumCulled = false; this.route.renderOrder = 10; this.route.visible = false;
+    this.scene.add(this.route);
+    const hg = new THREE.BufferGeometry();
+    hg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3), 3));
+    this.routeHead = new THREE.Points(hg, new THREE.PointsMaterial({ color: 0xd9ffe6, size: 13 * this.dpr, sizeAttenuation: false, transparent: true, depthWrite: false }));
+    this.routeHead.frustumCulled = false; this.routeHead.renderOrder = 11; this.routeHead.visible = false;
+    this.scene.add(this.routeHead);
 
     this.tip = document.createElement('div');
     this.tip.className = 'g-tip';
@@ -344,24 +364,26 @@ export class Globe {
   }
 
   /** Opening screen: a still, bare globe, slightly closer than the working view. */
-  setIntro(on: boolean) {
-    this.nodePts.visible = !on;
-    if (on) { this.controls.autoRotate = false; this.controls.enabled = false; this.targetAlt = 2.5; }
-  }
-
-  /** Spin the globe up, fast, then let it settle into its usual slow turn while the camera pulls back. */
-  spinUp(dur = 2800) {
-    this.spin = { t0: performance.now(), dur, alt0: this.targetAlt };
-    this.controls.autoRotate = true;
-  }
-
   /** Keep an overlay element on a place as the camera moves (guided playback's location pulse). */
   pin(el: HTMLElement | null, at: LonLat | null) {
     this.pinned = el && at ? { el, p: ll2v(at[0], at[1]) } : null;
   }
 
+  /** Draw a proposed route (a lane, by index) as a dotted green line, or clear it. */
+  setRoute(edgeIdx: number | null, applied = false) {
+    this.route.visible = edgeIdx !== null && !!this.paths[edgeIdx];
+    // Once the route is in use, a shipment runs along it.
+    this.routeEdge = this.route.visible && applied ? edgeIdx : null;
+    this.routeHead.visible = this.routeEdge !== null;
+    if (!this.route.visible) return;
+    const pos = this.route.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const v = new THREE.Vector3();
+    for (let i = 0; i <= 160; i++) { samplePath(this.paths[edgeIdx!], i / 160, v); v.multiplyScalar(1.003); pos.setXYZ(i, v.x, v.y, v.z); }
+    pos.needsUpdate = true;
+  }
+
   /** Warships, fighter jets and strikes over each theatre of war. */
-  setTheatres(list: Theatre[]) { this.war.set(list); }
+  setTheatres(list: Theatre[]) { return this.war.set(list); }
 
   /** True when a point is on land. Slow (point-in-polygon on coastlines), so only for one-off placement. */
   private isLand = (at: LonLat): boolean => {
@@ -1019,6 +1041,13 @@ export class Globe {
     this.updateShipments();
     this.updateFlights(time, alt);
     this.war.update(time, this.tick, alt, this.camera, this.size.x, this.size.y, this.dpr);
+    this.santa.update(time, alt, this.dpr);
+    if (this.routeEdge !== null) {
+      const hp = this.routeHead.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const v = samplePath(this.paths[this.routeEdge], (time / 4.5) % 1, new THREE.Vector3()).multiplyScalar(1.003);
+      hp.setXYZ(0, v.x, v.y, v.z);
+      hp.needsUpdate = true;
+    }
     this.updateLabels(alt);
     this.updateMarkers();
     if (this.pointer.dirty) { this.pointer.dirty = false; this.pick(); }

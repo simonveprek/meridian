@@ -64,7 +64,12 @@ simulation. Output only shocks the engine supports:\n\
 filter.countries always means the OTHER end of the trade (the trading partner), never the targeted country itself: \
 to hit all of China's exports use targetIds ['CHN'], direction exports and countries []. Empty commodities, modes or \
 countries mean no restriction; leave them empty unless the text narrows them.\n\
-Represent wars and conflicts purely as economic shocks. Pick conservative, plausible magnitudes and durations when \
+Represent wars and conflicts purely as economic shocks, and never as a single one. A war, invasion or blockade \
+is one event with several effects: the attacked country's production falls; its exports and imports fall \
+(trade_capacity); transport touching it gets slower (lead_time) and dearer (transport_cost); and, unless the text \
+says otherwise, the attacker is sanctioned by the attacked country's partners, so the attacker's own exports fall \
+too (target the attacker's country id, direction exports, trade_capacity around 0.6 to 0.8). A war does not end \
+inside the simulation unless the text gives a duration: let it run to the end of the horizon. Pick conservative, plausible magnitudes and durations when \
 the text does not specify them, and list every such choice in assumptions. Use startTick 5 unless the text implies \
 otherwise. Mark provenance hypothetical unless the user says it actually happened (historical) or is in the news \
 (reported). Put unresolved ambiguities into clarifications. Use only ids from the catalogue.";

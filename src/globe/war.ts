@@ -1,25 +1,33 @@
-// The war layer: what a simulated war looks like on the globe. Warships blockade the target,
-// fighter jets fly sorties from the attacker, missiles arc across and land as strike flashes.
+// The war layer: what a simulated war looks like on the globe. The attacker's aircraft and fleet
+// cross from its own shore into the target, missiles land as strike flashes, and the target's
+// defenders and allies meet them.
 // Units are symbols of the scenario, not positions of real forces.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { LonLat } from '../sim/types';
 import { ll2v, v2ll } from './geo';
 
+export interface Side { id?: string; name: string; at: LonLat }
+/** Where a country is on the map: its centre, rough size, and a test for its territory. */
+/** Where a tagged force sits, so the camera can visit it. */
+export interface Spot { theatre: string; side: 0 | 1; title: string; lonLat: LonLat }
+export interface Place { center: LonLat; sizeKm: number; contains: (at: LonLat) => boolean }
 export interface Theatre {
   id: string;
-  /** Where the fighting is. */
-  lonLat: LonLat;
-  /** Where the attacking side comes from, when the scenario names one. */
-  attacker?: LonLat;
   label: string;
-  radiusKm: number;
-  ships: number;
-  jets: number;
-  strikes: number;
+  /** Where the fighting is: a country, or a strait. */
+  target: Side;
+  attacker?: Side;
+  /** Countries fighting on the target's side. */
+  allies: Side[];
+  /** True when the allies were not named in the scenario. */
+  assumedAllies?: boolean;
   from: number;
   to: number;
 }
+
+/** Glow and contrail colour per side: attackers red, defenders blue. */
+const SIDE = [[1, 0.36, 0.3], [0.36, 0.66, 1]] as const;
 
 const KM = 1 / 6371;
 const TRAIL = 16;
@@ -29,6 +37,7 @@ const MSEG = 12;
 
 interface Unit {
   theatre: number;
+  side: 0 | 1;
   path: (t: number, out: THREE.Vector3) => void;
   bank: number;
   /** Seconds of flight the contrail covers. */
@@ -179,7 +188,7 @@ export class WarLayer {
   private strikeOf: number[] = [];
   private tags: Tag[] = [];
 
-  constructor(private scene: THREE.Scene, host: HTMLElement, private isLand: (at: LonLat) => boolean) {
+  constructor(private scene: THREE.Scene, host: HTMLElement, private isLand: (at: LonLat) => boolean, private locate: (countryId: string) => Place | null) {
     const mesh = (m: { geo: THREE.BufferGeometry; map: THREE.CanvasTexture }) => {
       const o = new THREE.InstancedMesh(m.geo, new THREE.MeshBasicMaterial({ vertexColors: true, map: m.map, transparent: true }), CAP);
       o.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -202,28 +211,20 @@ export class WarLayer {
     };
     this.trails = lines(CAP * TRAIL * 2);
     this.rockets = lines(MISSILES * MSEG * 2);
-    // Trail colours never change: bright at the head, gone at the tail.
-    const fade = (o: THREE.LineSegments, count: number, seg: number, rgb: [number, number, number]) => {
-      const col = o.geometry.getAttribute('color') as THREE.BufferAttribute;
-      for (let j = 0; j < count; j++) for (let s = 0; s < seg; s++) {
-        const a = (1 - s / seg) ** 2, b = (1 - (s + 1) / seg) ** 2;
-        col.array.set([rgb[0] * a, rgb[1] * a, rgb[2] * a, rgb[0] * b, rgb[1] * b, rgb[2] * b], (j * seg + s) * 6);
-      }
-    };
-    fade(this.trails, CAP, TRAIL, [1, 0.42, 0.34]);
-    fade(this.rockets, MISSILES, MSEG, [1, 0.8, 0.45]);
+    this.fade(this.rockets, 0, MISSILES, MSEG, [1, 0.8, 0.45]);
 
-    // A soft red glow under every unit, so the war stands out from the trade lanes.
+    // A soft glow under every unit, in its side's colour, so the war stands out from the trade lanes.
     const cv = document.createElement('canvas');
     cv.width = cv.height = 64;
     const c2 = cv.getContext('2d')!;
     const rg = c2.createRadialGradient(32, 32, 0, 32, 32, 32);
-    rg.addColorStop(0, 'rgba(255,70,55,0.34)'); rg.addColorStop(0.5, 'rgba(255,60,50,0.12)'); rg.addColorStop(1, 'rgba(255,60,50,0)');
+    rg.addColorStop(0, 'rgba(255,255,255,0.4)'); rg.addColorStop(0.5, 'rgba(255,255,255,0.13)'); rg.addColorStop(1, 'rgba(255,255,255,0)');
     c2.fillStyle = rg; c2.fillRect(0, 0, 64, 64);
     const hg = new THREE.BufferGeometry();
     hg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(CAP * 2 * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    hg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(CAP * 2 * 3), 3).setUsage(THREE.DynamicDrawUsage));
     hg.setDrawRange(0, 0);
-    this.halos = new THREE.Points(hg, new THREE.PointsMaterial({ map: new THREE.CanvasTexture(cv), size: 64, sizeAttenuation: false, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    this.halos = new THREE.Points(hg, new THREE.PointsMaterial({ map: new THREE.CanvasTexture(cv), size: 48, sizeAttenuation: false, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     this.halos.frustumCulled = false; this.halos.renderOrder = 7;
     scene.add(this.halos);
 
@@ -231,7 +232,7 @@ export class WarLayer {
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
       uniforms: { uTime: { value: 0 }, uScale: { value: 1 } },
       vertexShader: `attribute float aPhase; attribute float aPeriod; attribute float aOn; uniform float uTime; uniform float uScale; varying float vU; varying float vOn;
-        void main(){ vU = fract(uTime / aPeriod + aPhase); vOn = aOn; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_PointSize = (8.0 + 70.0 * min(1.0, vU * 3.2)) * uScale; }`,
+        void main(){ vU = fract(uTime / aPeriod + aPhase); vOn = aOn; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_PointSize = (6.0 + 46.0 * min(1.0, vU * 3.2)) * uScale; }`,
       fragmentShader: `varying float vU; varying float vOn;
         void main(){ float u = min(1.0, vU * 3.2); if (vU > 0.3125 || vOn < 0.5) discard; float d = length(gl_PointCoord - 0.5) * 2.0;
           float core = smoothstep(0.5, 0.0, d) * (1.0 - u) * (1.0 - u); float ring = smoothstep(0.16, 0.0, abs(d - (0.3 + 0.62 * u))) * (1.0 - u);
@@ -246,100 +247,160 @@ export class WarLayer {
     host.appendChild(this.layer);
   }
 
-  set(theatres: Theatre[]) {
+  /** Line colours never change after set(): bright at the head, gone at the tail. */
+  private fade(o: THREE.LineSegments, first: number, count: number, seg: number, rgb: readonly number[]) {
+    const col = o.geometry.getAttribute('color') as THREE.BufferAttribute;
+    for (let j = first; j < first + count; j++) for (let s = 0; s < seg; s++) {
+      const a = (1 - s / seg) ** 2, b = (1 - (s + 1) / seg) ** 2;
+      col.array.set([rgb[0] * a, rgb[1] * a, rgb[2] * a, rgb[0] * b, rgb[1] * b, rgb[2] * b], (j * seg + s) * 6);
+    }
+    col.needsUpdate = true;
+  }
+
+  set(theatres: Theatre[]): Spot[] {
+    const spots: Spot[] = [];
+    const probe = new THREE.Vector3();
     this.theatres = theatres;
     this.shipUnits = []; this.jetUnits = []; this.missiles = []; this.strikeOf = [];
     this.layer.replaceChildren();
     this.tags = [];
-    const Y = new THREE.Vector3(0, 1, 0);
+    const Yax = new THREE.Vector3(0, 1, 0);
     const strikePos: number[] = [], phase: number[] = [], period: number[] = [];
-    const basis = (p: THREE.Vector3) => { const a = new THREE.Vector3().crossVectors(Y, p).normalize(); return { e1: a, e2: new THREE.Vector3().crossVectors(p, a).normalize() }; };
+    const vec = (at: LonLat) => ll2v(at[0], at[1]).normalize();
+    const basis = (p: THREE.Vector3) => { const a = new THREE.Vector3().crossVectors(Yax, p).normalize(); return { e1: a, e2: new THREE.Vector3().crossVectors(p, a).normalize() }; };
     const around = (c: THREE.Vector3, bearing: number, km: number) => {
       const { e1, e2 } = basis(c);
       return new THREE.Vector3().copy(c).multiplyScalar(Math.cos(km * KM)).addScaledVector(e1, Math.sin(bearing) * Math.sin(km * KM)).addScaledVector(e2, Math.cos(bearing) * Math.sin(km * KM)).normalize();
     };
-    /** A patrol circle of angular radius r around c. */
-    const circle = (ti: number, c: THREE.Vector3, r: number, loop: number, ph: number, dir: 1 | -1, height: number, bank: number): Unit => {
-      const { e1, e2 } = basis(c);
+    /** The point km along the great circle from c towards `to`; negative km backs away from it. */
+    const towards = (c: THREE.Vector3, to: THREE.Vector3, km: number) => {
+      const t = new THREE.Vector3().copy(to).addScaledVector(c, -c.dot(to)).normalize();
+      return new THREE.Vector3().copy(c).multiplyScalar(Math.cos(km * KM)).addScaledVector(t, Math.sin(km * KM)).normalize();
+    };
+    const sea = (p: THREE.Vector3) => !this.isLand(v2ll(p));
+    const openSea = (p: THREE.Vector3) => sea(p) && [0, 1, 2, 3].every((q) => sea(around(p, (q * Math.PI) / 2, 45)));
+
+    const circle = (ti: number, side: 0 | 1, c: THREE.Vector3, rKm: number, loop: number, ph: number, dir: 1 | -1, height: number, bank: number): Unit => {
+      const { e1, e2 } = basis(c), r = rKm * KM;
       return {
-        theatre: ti, bank: bank * dir, trailT: (190 * KM * loop) / (2 * Math.PI * Math.max(r, 1e-4)), pos: new THREE.Vector3(),
+        theatre: ti, side, bank: bank * dir, trailT: (150 * KM * loop) / (2 * Math.PI * r), pos: new THREE.Vector3(),
         path: (t, out) => { const a = ph + dir * (t / loop) * Math.PI * 2; out.copy(c).multiplyScalar(Math.cos(r)).addScaledVector(e1, Math.cos(a) * Math.sin(r)).addScaledVector(e2, Math.sin(a) * Math.sin(r)).normalize().multiplyScalar(height); },
+      };
+    };
+    /** Out along one side from p0 to p1, a tight turn, and back along the other. */
+    const racetrack = (ti: number, side: 0 | 1, p0: THREE.Vector3, p1: THREE.Vector3, widthKm: number, loop: number, ph: number, dir: 1 | -1, height: number, bank: number): Unit => {
+      const m = new THREE.Vector3().addVectors(p0, p1).normalize();
+      const eLong = new THREE.Vector3().copy(p1).addScaledVector(m, -p1.dot(m)).normalize();
+      const eLat = new THREE.Vector3().crossVectors(m, eLong).normalize();
+      const a = Math.tan(p0.angleTo(p1) / 2), b = Math.tan(widthKm * KM);
+      return {
+        theatre: ti, side, bank: bank * dir, trailT: loop * 0.12, pos: new THREE.Vector3(),
+        path: (t, out) => { const g = ph + dir * (t / loop) * Math.PI * 2; out.copy(m).addScaledVector(eLong, a * Math.cos(g)).addScaledVector(eLat, b * Math.sin(g)).normalize().multiplyScalar(height); },
       };
     };
 
     theatres.forEach((th, ti) => {
-      const c = ll2v(th.lonLat[0], th.lonLat[1]).normalize();
-      const reach = Math.max(160, th.radiusKm);
-      const tag = (u: Unit, kind: string) => {
+      const tp = th.target.id ? this.locate(th.target.id) : null;
+      const c = vec(tp?.center ?? th.target.at);
+      const inTarget = (p: THREE.Vector3) => (tp ? tp.contains(v2ll(p)) : false);
+      const strait = !th.target.id;
+      const reach = tp ? THREE.MathUtils.clamp(tp.sizeKm * 0.45, 90, 420) : 110;
+      const tag = (u: Unit, title: string, note: string) => {
+        u.path(0, probe);
+        spots.push({ theatre: th.id, side: u.side, title, lonLat: v2ll(probe) });
         const el = document.createElement('div');
-        el.className = 'g-tag sim';
+        el.className = `g-tag ${u.side ? 'def' : 'sim'}`;
         el.innerHTML = '<i></i><span></span><em></em>';
-        el.children[1].textContent = kind;
-        el.children[2].textContent = th.label;
+        el.children[1].textContent = title;
+        el.children[2].textContent = note;
         this.layer.appendChild(el);
         this.tags.push({ el, unit: u, on: false });
       };
-      // The attacker's forward base: on the way from the target to the attacker, not deep inland.
-      let base: THREE.Vector3 | null = null;
-      if (th.attacker) {
-        const a = ll2v(th.attacker[0], th.attacker[1]).normalize();
-        const gap = c.angleTo(a);
-        if (gap > 120 * KM) {
-          const f = Math.min(0.7, (900 * KM) / gap);
-          base = new THREE.Vector3().copy(c).lerp(a, f).normalize();
+      const jet = (u: Unit, title?: string, note = th.label) => { this.jetUnits.push(u); if (title) tag(u, title, note); };
+      const ship = (u: Unit, title?: string, note = th.label) => { this.shipUnits.push(u); if (title) tag(u, title, note); };
+      /** Open water near the target, searched outward, skipping anything already taken. */
+      const taken: THREE.Vector3[] = [];
+      const anchorage = (from: THREE.Vector3 | null, startKm: number) => {
+        for (let km = startKm; km < startKm + 900; km += 60) for (let b = 0; b < (from ? 1 : 12); b++) {
+          const p = from ? towards(c, from, km) : around(c, (b / 12) * Math.PI * 2 + ti, km);
+          if (openSea(p) && !inTarget(p) && taken.every((s) => s.angleTo(p) > 90 * KM)) { taken.push(p); return p; }
         }
-      }
+        return null;
+      };
 
-      // Ships need water: look outward from the centre for the nearest open sea, clear of the coast.
-      const spots: THREE.Vector3[] = [];
-      for (const f of [0.35, 0.6, 0.85, 1.15, 1.5, 2.1]) {
-        for (let b = 0; b < 14 && spots.length < th.ships; b++) {
-          const p = around(c, (b / 14) * Math.PI * 2 + ti + f, reach * f);
-          if (this.isLand(v2ll(p)) || spots.some((s) => s.angleTo(p) < 110 * KM)) continue;
-          if ([0, 1, 2, 3].every((q) => !this.isLand(v2ll(around(p, (q * Math.PI) / 2, 60))))) spots.push(p);
+      let launch: THREE.Vector3 | null = null;
+      if (strait) {
+        // A blockade: warships holding station across the water, with aircraft patrolling overhead.
+        const who = th.attacker ? `${th.attacker.name} · ` : '';
+        let k = 0;
+        for (let km = 0; km <= 260 && k < 5; km += 26) for (let b = 0; b < (km ? 10 : 1) && k < 5; b++) {
+          const p = around(c, (b / 10) * Math.PI * 2 + 0.4, km);
+          if (!sea(p) || taken.some((s) => s.angleTo(p) < 42 * KM)) continue;
+          taken.push(p);
+          ship(circle(ti, 0, p, 9, 38 + k * 6, k * 1.3, k % 2 ? -1 : 1, 1.0016, 0), k === 0 ? `${who}naval blockade` : undefined, th.target.name);
+          k++;
         }
-        if (spots.length >= th.ships) break;
-      }
-      spots.forEach((p, k) => {
-        const u = circle(ti, p, 36 * KM, 70 + k * 14, k * 1.7, k % 2 ? -1 : 1, 1.0016, 0);
-        this.shipUnits.push(u);
-        if (k === 0) tag(u, 'Warships');
-      });
+        for (let j = 0; j < 2; j++) jet(circle(ti, 0, c, 60 + j * 55, 9 + j * 3, j * 2, j % 2 ? -1 : 1, 1.013, 0.5), j === 0 ? `${who}air patrol` : undefined, th.target.name);
+      } else if (th.attacker) {
+        const ap = th.attacker.id ? this.locate(th.attacker.id) : null;
+        const far = vec(ap?.center ?? th.attacker.at);
+        const gap = c.angleTo(far) / KM;
+        // The attacker's shore facing the target: walk from the target towards the attacker until its territory starts.
+        let shoreKm = Math.min(gap, 600);
+        if (ap) for (let km = 20; km < gap; km += 20) if (ap.contains(v2ll(towards(c, far, km)))) { shoreKm = km; break; }
+        launch = towards(c, far, Math.min(gap, shoreKm + 260));
+        const beyond = towards(c, far, -(40 + reach * 0.35));
 
-      for (let k = 0; k < th.jets; k++) {
-        let u: Unit;
-        if (base) {
-          // A racetrack between the base and the far side of the target.
-          const m = new THREE.Vector3().addVectors(base, c).normalize();
-          const eLong = new THREE.Vector3().copy(c).addScaledVector(m, -c.dot(m)).normalize();
-          const eLat = new THREE.Vector3().crossVectors(m, eLong).normalize();
-          const half = base.angleTo(c) / 2;
-          const a = Math.tan(half + reach * 0.45 * KM), b = Math.tan(Math.max(70 * KM, half * 0.3) * (0.6 + 0.35 * (k % 3)));
-          const loop = 15 + (k % 3) * 2.5, ph = (k / th.jets) * Math.PI * 2, dir = k % 2 ? -1 : 1;
-          u = {
-            theatre: ti, bank: 0.3 * dir, trailT: 2.2, pos: new THREE.Vector3(),
-            path: (t, out) => { const g = ph + dir * (t / loop) * Math.PI * 2; out.copy(m).addScaledVector(eLong, a * Math.cos(g)).addScaledVector(eLat, b * Math.sin(g)).normalize().multiplyScalar(1.016 + (k % 3) * 0.003); },
-          };
+        // Strike aircraft: from inland bases, over the target, and home again.
+        for (let k = 0; k < 4; k++) jet(racetrack(ti, 0, launch, beyond, 30 + k * 22, 9 + k * 1.4, (k / 4) * Math.PI * 2, k % 2 ? -1 : 1, 1.014 + k * 0.002, 0.25), k === 0 ? `${th.attacker.name} · strike aircraft` : undefined);
+
+        // The fleet: across the water between the two shores, right up to the target's coast.
+        let s0 = -1, s1 = -1;
+        for (let km = shoreKm; km > 0; km -= 10) {
+          const p = towards(c, far, km), wet = sea(p) && !inTarget(p);
+          if (wet && s0 < 0) s0 = km;
+          if (s0 >= 0 && !wet) break;
+          if (wet) s1 = km;
+        }
+        if (s0 - s1 > 50) {
+          for (let k = 0; k < 4; k++) ship(racetrack(ti, 0, towards(c, far, s0 - 8), towards(c, far, s1 + 8), 10 + k * 9, 34 + k * 5, (k / 4) * Math.PI * 2, k % 2 ? -1 : 1, 1.0016, 0), k === 0 ? `${th.attacker.name} · invasion fleet` : undefined);
         } else {
-          u = circle(ti, k % 2 ? around(c, ti + k * 2.1, reach * 0.35) : c, reach * (k % 2 ? 0.5 : 0.8) * KM, 14 + k * 3, k * 1.3, k % 2 ? -1 : 1, 1.016, 0.6);
+          for (let k = 0; k < 3; k++) { const p = anchorage(null, reach * 0.5); if (p) ship(circle(ti, 0, p, 30, 60 + k * 10, k * 1.7, k % 2 ? -1 : 1, 1.0016, 0), k === 0 ? `${th.attacker.name} · warships` : undefined); }
         }
-        this.jetUnits.push(u);
-        if (k === 0) tag(u, 'Fighter jets');
+
+        // The defence: the target's own aircraft over its territory, and each ally arriving from its side of the map.
+        for (let k = 0; k < 2; k++) jet(circle(ti, 1, c, reach * (0.35 + k * 0.3), 8 + k * 3, k * 2.4, k % 2 ? -1 : 1, 1.012, 0.55), k === 0 ? `${th.target.name} · air defence` : undefined, 'Defending');
+        th.allies.forEach((al, ai) => {
+          // Allies come in over the far side from the attacker, which for an island is the open ocean.
+          const home = around(towards(c, far, -1500), ai * 2.1 + 0.9, 500 + ai * 300);
+          const stage = towards(c, home, 700 + ai * 120);
+          for (let k = 0; k < 2; k++) jet(racetrack(ti, 1, stage, towards(c, home, -30), 45 + k * 30, 11 + k * 1.6, k * Math.PI + ai, k % 2 ? -1 : 1, 1.015 + k * 0.002, 0.25), k === 0 ? `${al.name} · fighter jets` : undefined, th.assumedAllies ? 'Assumed ally' : 'Ally');
+          for (let k = 0; k < 2; k++) { const p = anchorage(home, 180 + reach * 0.4); if (p) ship(circle(ti, 1, p, 32, 56 + k * 9, k * 2.1, k % 2 ? -1 : 1, 1.0016, 0), k === 0 ? `${al.name} · carrier group` : undefined, th.assumedAllies ? 'Assumed ally' : 'Ally'); }
+        });
+      } else {
+        // No named attacker: the fighting is shown over the target, with a blockade offshore.
+        for (let k = 0; k < 3; k++) jet(circle(ti, 0, k ? around(c, ti + k * 2.1, reach * 0.3) : c, reach * (k ? 0.4 : 0.7), 10 + k * 3, k * 1.3, k % 2 ? -1 : 1, 1.014, 0.55), k === 0 ? 'Fighter jets' : undefined);
+        for (let k = 0; k < 3; k++) { const p = anchorage(null, reach * 0.5); if (p) ship(circle(ti, 0, p, 30, 60 + k * 10, k * 1.7, k % 2 ? -1 : 1, 1.0016, 0), k === 0 ? 'Warships' : undefined); }
       }
 
-      for (let k = 0; k < th.strikes; k++) {
+      // Strikes land inside the target; with an attacker each one is a missile from its launch area.
+      let hits = 0;
+      for (let k = 0; k < 40 && hits < (strait ? 3 : 8); k++) {
         const h = Math.abs(Math.sin((ti * 12.9898 + k * 78.233) * 43758.5453) % 1);
-        const hit = around(c, k * 2.399 + ti, reach * (0.1 + 0.55 * h));
-        const ph = (k * 0.618 + ti * 0.21) % 1, per = 3.6 + ((k * 1.7 + ti) % 3) * 0.8;
+        const hit = around(c, k * 2.399 + ti, reach * (0.05 + 0.9 * h));
+        if (strait ? !sea(hit) : tp && !inTarget(hit)) continue;
+        const ph = (hits * 0.618 + ti * 0.21) % 1, per = 3.6 + ((hits * 1.7 + ti) % 3) * 0.8;
         strikePos.push(hit.x * 1.003, hit.y * 1.003, hit.z * 1.003); phase.push(ph); period.push(per);
         this.strikeOf.push(ti);
-        // With an attacker, every flash is a missile landing: launched from around the base, timed to arrive as the flash starts.
-        if (base && this.missiles.length < MISSILES) {
-          const from = around(base, k * 1.9, 160 * h + 40);
-          this.missiles.push({ theatre: ti, a: from, b: hit, phase: ph, period: per, arc: Math.min(0.07, from.angleTo(hit) * 0.3) });
+        if (launch && this.missiles.length < MISSILES) {
+          const from = around(launch, k * 1.9, 60 + 120 * h);
+          this.missiles.push({ theatre: ti, a: from, b: hit, phase: ph, period: per, arc: Math.min(0.05, from.angleTo(hit) * 0.3) });
         }
+        hits++;
       }
     });
+
+    this.jetUnits.slice(0, CAP).forEach((u, i) => this.fade(this.trails, i, 1, TRAIL, SIDE[u.side]));
 
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(strikePos), 3));
@@ -348,12 +409,13 @@ export class WarLayer {
     g.setAttribute('aOn', new THREE.BufferAttribute(new Float32Array(phase.length).fill(1), 1).setUsage(THREE.DynamicDrawUsage));
     this.strikes.geometry.dispose();
     this.strikes.geometry = g;
+    return spots;
   }
 
   update(time: number, tick: number, alt: number, camera: THREE.PerspectiveCamera, w: number, h: number, dpr: number) {
     const live = this.theatres.map((t) => tick >= t.from && tick < t.to);
     const m = new THREE.Matrix4(), fwd = new THREE.Vector3(), up = new THREE.Vector3(), right = new THREE.Vector3(), sc = new THREE.Vector3(), q = new THREE.Vector3();
-    const zoom = THREE.MathUtils.clamp(alt / 2.2, 0.17, 0.75);
+    const zoom = THREE.MathUtils.clamp(alt / 2.2, 0.07, 0.7);
     const pose = (u: Unit, size: number) => {
       u.path(time, u.pos);
       u.path(time + 0.15, fwd);
@@ -366,10 +428,11 @@ export class WarLayer {
     };
 
     const hp = this.halos.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const hc = this.halos.geometry.getAttribute('color') as THREE.BufferAttribute;
     let glow = 0;
-    const halo = (u: Unit) => { if (live[u.theatre]) hp.setXYZ(glow++, u.pos.x, u.pos.y, u.pos.z); };
+    const halo = (u: Unit) => { if (!live[u.theatre]) return; hp.setXYZ(glow, u.pos.x, u.pos.y, u.pos.z); hc.setXYZ(glow++, SIDE[u.side][0], SIDE[u.side][1], SIDE[u.side][2]); };
     let n = 0;
-    for (const u of this.shipUnits) { if (n >= CAP) break; pose(u, 0.058); halo(u); this.ships.setMatrixAt(n++, m); }
+    for (const u of this.shipUnits) { if (n >= CAP) break; pose(u, 0.036); halo(u); this.ships.setMatrixAt(n++, m); }
     this.ships.count = n; this.ships.instanceMatrix.needsUpdate = true;
 
     const tp = this.trails.geometry.getAttribute('position') as THREE.BufferAttribute;
@@ -377,7 +440,7 @@ export class WarLayer {
     n = 0;
     for (const u of this.jetUnits) {
       if (n >= CAP) break;
-      pose(u, 0.05);
+      pose(u, 0.03);
       halo(u);
       this.jets.setMatrixAt(n, m);
       for (let s = 0; s <= TRAIL; s++) {
@@ -391,8 +454,8 @@ export class WarLayer {
     this.trails.geometry.setDrawRange(0, n * TRAIL * 2);
     tp.needsUpdate = true;
     this.halos.geometry.setDrawRange(0, glow);
-    hp.needsUpdate = true;
-    (this.halos.material as THREE.PointsMaterial).size = 64 * dpr * THREE.MathUtils.clamp(1.1 / (alt + 0.3), 0.4, 1.5);
+    hp.needsUpdate = hc.needsUpdate = true;
+    (this.halos.material as THREE.PointsMaterial).size = 44 * dpr * THREE.MathUtils.clamp(1.1 / (alt + 0.3), 0.4, 1.4);
 
     // Missiles spend the second half of each cycle in flight and land as the strike flash begins.
     const rp = this.rockets.geometry.getAttribute('position') as THREE.BufferAttribute;
@@ -416,7 +479,7 @@ export class WarLayer {
 
     const cam = camera.position;
     for (const t of this.tags) {
-      let show = live[t.unit.theatre] && t.unit.pos.dot(cam) > 1.0 + alt * 0.04;
+      let show = live[t.unit.theatre] && alt < 2.4 && t.unit.pos.dot(cam) > 1.0 + alt * 0.04;
       if (show) {
         q.copy(t.unit.pos).project(camera);
         const x = (q.x * 0.5 + 0.5) * w, y = (-q.y * 0.5 + 0.5) * h;

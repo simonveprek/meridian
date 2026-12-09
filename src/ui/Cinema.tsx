@@ -165,6 +165,7 @@ export function Cinema({ on, beat, story, writing, world, run, base, events, tic
               <motion.div key="title" className="cine-title" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, filter: 'blur(8px)' }} transition={{ duration: 0.6, ease: EASE }}>
                 <span className="cine-kicker">Scenario · {run.horizon} days from {date(0)}</span>
                 <motion.h1 initial={{ opacity: 0, filter: 'blur(12px)', y: 8 }} animate={{ opacity: 1, filter: 'blur(0px)', y: 0 }} transition={{ duration: 1.1, delay: 0.2, ease: EASE }}>{beat.text}</motion.h1>
+                {beat.note && <motion.p className="cine-order" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8, delay: 0.6, ease: EASE }}>{beat.note}</motion.p>}
                 <p><Words text={`The same world is simulated three times: without the shock, with it, and with companies adapting. ${beats.length} turning points follow.`} delay={700} /></p>
               </motion.div>
             )}
@@ -197,7 +198,8 @@ export function Cinema({ on, beat, story, writing, world, run, base, events, tic
                 {estimate && (
                   <motion.p className="cine-estimate" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, delay: 1.5, ease: EASE }}>
                     Your {estimate.item} from {estimate.from} to {estimate.to}{estimate.assumedTo ? ' (assumed)' : ''}: about <b>{estimate.days} days</b>, normally {estimate.normalDays}
-                    {estimate.why.length ? `, because ${estimate.why.join(' and ')}` : ', so no real delay'}. <small>A rough estimate from one {estimate.mode} lane, not a forecast.</small>
+                    {estimate.why.length ? `, because ${estimate.why.join(' and ')}` : ', so no real delay'}. {estimate.proposal && <span className="cine-proposal"><b>Proposed route</b> {estimate.proposal.text}{estimate.proposal.edgeIdx !== null ? ' It is the dotted green line on the globe.' : ''}</span>}
+                    <small>A rough estimate from one {estimate.mode} lane, not a forecast.</small>
                   </motion.p>
                 )}
                 <button className="cine-done" onClick={onExit}>Explore the result</button>

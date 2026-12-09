@@ -5,11 +5,11 @@ import type { Conflict, ConflictKind } from './data/conflicts';
 import { Analytics } from './pages/Analytics';
 import { Conflicts } from './ui/Conflicts';
 import { createRuns, engine, narrate, world } from './api';
-import { Opening } from './ui/Opening';
-import { countriesIn, deliveryEstimate } from './estimate';
+import { deliveryEstimate } from './estimate';
+import { chokepointOf, mentionsIn, wordsOf } from './scene';
 import { epicentre } from './story';
-import type { Theatre } from './globe/war';
-import { NARRATION_PROMPT, engineStory, llmStory } from './story';
+import type { Spot, Theatre } from './globe/war';
+import { NARRATION_PROMPT, engineStory, llmStory, sceneBeats, withScene } from './story';
 import type { Beat, Story } from './story';
 import { Cinema } from './ui/Cinema';
 import { FragmsTheme } from './fragms/theme';
@@ -36,11 +36,13 @@ const readPage = (): Page => { const h = window.location.hash.replace(/^#\/?/, '
 const DAYS_PER_SECOND = 2.2;
 
 // An event reads as a war when its wording says so. Labour strikes and trade wars are not wars.
-const WAR = /\b(war|invasion|invades?|invaded|blockades?|armed conflict|military|naval|missiles?|air ?strikes?|bomb(s|ing|ed)?|attacks?|fighting|troops|army|navy|shelling)\b/i;
+const WAR = /\b(war|invasion|invades?|invaded|blockad(e|es|ed|ing)|armed conflict|military|naval|missiles?|air ?strikes?|bomb(s|ing|ed)?|attacks?|fighting|troops|army|navy|shelling)\b/i;
+const ATTACKS = /^\S+(\s+\S+)?\s+(attacks?|invades?|blockades?|blocks?|closes?|shuts?|mines?|seizes?|strikes?|bombs?|shells?|declares? war|launch(es)?)\b/;
+const ATTACKED = /\b(attacks?|invades?|invaded|blockades?|bombs?|shells?|strikes?|attack on|invasion of|blockade of|war (on|with|against)|against)\s+(the\s+)?$/;
+const DEFENDS = /^\S+(\s+\S+)?\s+(defends?|helps?|supports?|joins?|intervenes?|backs?|sends?)\b/;
 const NOT_WAR = /\b(trade war|price war|tariff war)\b/i;
-const CHOKEPOINT_AT: Record<string, [number, number]> = {
-  bab_el_mandeb: [43.3, 12.6], bosporus: [29, 41.1], gibraltar: [-5.6, 35.95], hormuz: [56.3, 26.6], malacca: [101, 2.5], panama: [-79.7, 9.1], suez: [32.3, 30.6],
-};
+/** Who is drawn defending a country when the scenario names no ally. A visual assumption, not a modelled one. */
+const ASSUMED_ALLY: Record<string, string[]> = { TWN: ['USA'], JPN: ['USA'], KOR: ['USA'], DEU: ['USA'], FRA: ['USA'], NLD: ['USA'], CZE: ['USA'] };
 const CINEMA_SPEED = 2.4;
 const THEME = {
   accent: '#ffffff',
@@ -58,7 +60,6 @@ export function App({ initial }: { initial: RunSet }) {
   const [tick, setTickState] = useState(0);
   const [playing, setPlaying] = useState(true);
   // The opening screen: a still globe and the title, until the visitor clicks in.
-  const [intro, setIntro] = useState<'idle' | 'spinning' | 'done'>(() => (readPage() === 'globe' ? 'idle' : 'done'));
   const [selection, setSelection] = useState<Selection | null>(null);
   const [layers, setLayers] = useState<Layers>({ links: true, shipments: true, flights: true, labels: true, conflicts: true });
   const [commodity, setCommodity] = useState<SectorId | null>(null);
@@ -78,20 +79,12 @@ export function App({ initial }: { initial: RunSet }) {
   const shown = runSet.events;
   const quiet = shown.length === 0;
   const run = runSet.runs[quiet ? 'baseline' : view];
-  const story = useMemo<Story>(() => {
+  const plain = useMemo<Story>(() => {
     if (narration && narration.set === runSet && view === 'adaptive') return narration.story;
     return engineStory(world, runSet, quiet ? 'baseline' : view);
   }, [runSet, view, quiet, narration]);
-  const storyRef = useRef(story);
-  storyRef.current = story;
   const cinemaRef = useRef(cinema);
   cinemaRef.current = cinema;
-  useEffect(() => {
-    // A new script (the LLM's narration arriving, or another scenario): resume from the current day.
-    storyRef.current = story;
-    const at = story.beats.findIndex((b) => b.kind !== 'title' && b.tick > clock.current);
-    director.current.next = clock.current < 1 && !director.current.holding ? 0 : at < 0 ? story.beats.length : at;
-  }, [story]);
 
   const setTick = useCallback((raw: number) => {
     const t = Math.max(0, Math.min(HORIZON, raw));
@@ -103,37 +96,57 @@ export function App({ initial }: { initial: RunSet }) {
   useEffect(() => { globe?.setRun(run, shown); globe?.setTick(clock.current); }, [globe, run, shown]);
   // Warships, jets and missiles appear only for a war the user is simulating.
   const theatres = useMemo<Theatre[]>(() => {
-    if (intro !== 'done' || view === 'baseline') return [];
+    if (view === 'baseline') return [];
     return runSet.events.flatMap((ev) => {
-      const words = `${ev.sourceText ?? ''} ${ev.title} ${ev.description ?? ''}`;
-      if (!WAR.test(words) || NOT_WAR.test(words)) return [];
+      const words = wordsOf(ev);
       const low = words.toLowerCase();
-      const named = countriesIn(world, low);
-      // "X attacks Y" names the attacker first; "Y is invaded by X" names it after "by".
-      const attacker = (named.find((x) => /\bby\s+(the\s+)?$/.test(low.slice(0, x.at))) ?? (named.length > 1 ? named[0] : undefined))?.c;
-      const strait = ev.effects.find((f) => f.targetType === 'chokepoint')?.targetIds.find((id) => CHOKEPOINT_AT[id]);
-      const target = attacker ? named.find((x) => x.c.id !== attacker.id)?.c : world.countryById.get(epicentre(world, [ev]) ?? '');
-      const at = strait ? CHOKEPOINT_AT[strait] : target?.coordinates;
-      return at ? [{ id: ev.id, lonLat: at, attacker: attacker?.coordinates, label: ev.title, radiusKm: strait ? 260 : 380, ships: 5, jets: 6, strikes: 9, from: ev.startTick, to: ev.endTickExclusive }] : [];
+      const named = mentionsIn(world, low);
+      // Who attacks whom is read from the verb: "X attacks Y", "Y is invaded by X", "an attack on Y".
+      const next = (x: { at: number }) => low.slice(x.at, x.at + 48), prev = (x: { at: number }) => low.slice(0, x.at);
+      const attacker = (named.find((x) => ATTACKS.test(next(x))) ?? named.find((x) => /\bby\s+(the\s+)?$/.test(prev(x))))?.c;
+      const strait = chokepointOf(ev);
+      // A war by its wording, or a strait that somebody is closing.
+      if (NOT_WAR.test(words) || !(WAR.test(words) || (strait && attacker))) return [];
+      const hit = strait ? undefined : named.find((x) => x.c.id !== attacker?.id && ATTACKED.test(prev(x)))?.c ?? world.countryById.get(epicentre(world, [ev]) ?? '');
+      const side = (c: { id: string; name: string; coordinates: [number, number] }) => ({ id: c.id, name: c.name, at: c.coordinates });
+      const target = strait ? { name: strait.name, at: strait.at } : hit ? side(hit) : null;
+      if (!target) return [];
+      // Anyone else the scenario names fights for the target; failing that, its usual security partner is assumed.
+      const others = named.filter((x) => x.c.id !== attacker?.id && x.c.id !== hit?.id && (DEFENDS.test(next(x)) || /\b(backed by|supported by|helped by|help from|alongside|allied with)\s+(the\s+)?$/.test(prev(x)))).map((x) => x.c);
+      const assumed = !others.length && attacker && hit ? (ASSUMED_ALLY[hit.id] ?? []).filter((id) => id !== attacker.id).flatMap((id) => world.countryById.get(id) ?? []) : [];
+      return [{ id: ev.id, label: ev.title, target, attacker: attacker ? side(attacker) : undefined, allies: [...others, ...assumed].slice(0, 2).map(side), assumedAllies: assumed.length > 0, from: ev.startTick, to: ev.endTickExclusive }];
     });
-  }, [intro, runSet.events, view]);
-  useEffect(() => { globe?.setTheatres(theatres); }, [globe, theatres]);
+  }, [runSet.events, view]);
+  const [spots, setSpots] = useState<Spot[]>([]);
+  useEffect(() => { setSpots(globe?.setTheatres(theatres) ?? []); }, [globe, theatres]);
 
   const estimate = useMemo(() => (runSet.events.length ? deliveryEstimate(world, runSet, runSet.events) : null), [runSet]);
-  const estimateText = estimate
-    ? `Your ${estimate.item} from ${estimate.from} to ${estimate.to}${estimate.assumedTo ? ' (assumed)' : ''}: about ${estimate.days} days, normally ${estimate.normalDays}. A rough estimate.`
+  // The story the camera follows: the narration, plus stops on the forces, the response and the viewer's order.
+  const story = useMemo<Story>(() => {
+    if (quiet || view === 'baseline') return plain;
+    const scene = sceneBeats(world, theatres, spots, runSet.events, estimate, run.horizon);
+    return withScene(plain, scene.beats, scene.ending, scene.opening);
+  }, [plain, theatres, spots, estimate, quiet, view, runSet, run]);
+  const storyRef = useRef(story);
+  storyRef.current = story;
+  useEffect(() => {
+    // A new script (the LLM's narration arriving, or another scenario): resume from the current day.
+    storyRef.current = story;
+    const at = story.beats.findIndex((b) => b.kind !== 'title' && b.tick > clock.current);
+    director.current.next = clock.current < 1 && !director.current.holding ? 0 : at < 0 ? story.beats.length : at;
+  }, [story]);
+  // The proposed route can be taken up: the order then ships on it. One order does not move the world economy, so the run is not re-simulated.
+  const [applied, setApplied] = useState(false);
+  useEffect(() => setApplied(false), [runSet]);
+  const proposal = estimate?.proposal ?? null;
+  useEffect(() => { globe?.setRoute(view !== 'baseline' ? proposal?.edgeIdx ?? null : null, applied); }, [globe, proposal, view, applied]);
+  const estimateText = estimate && applied && proposal?.source
+    ? `Route applied: your ${estimate.item} now comes from ${proposal.source}, about ${proposal.days} days against ${estimate.days} on the disrupted lane.`
+    : estimate
+    ? `Your ${estimate.item} from ${estimate.from} to ${estimate.to}${estimate.assumedTo ? ' (assumed)' : ''}: about ${estimate.days} days, normally ${estimate.normalDays}.${estimate.proposal ? ` Proposed: ${estimate.proposal.text}` : ''} A rough estimate.`
     : null;
 
-  const still = intro === 'idle';
-  useEffect(() => { globe?.setLayers(intro === 'done' ? (cinema ? { ...layers, links: true, shipments: true, labels: true } : layers) : { links: false, shipments: false, flights: false, labels: false, conflicts: false }); }, [globe, layers, intro, cinema]);
-  useEffect(() => { globe?.setIntro(still); }, [globe, still]);
-  const enter = () => {
-    if (intro !== 'idle' || !globe) return;
-    setIntro('spinning');
-    globe.spinUp();
-    // The world's lanes and the interface arrive as the spin settles.
-    window.setTimeout(() => setIntro('done'), 1900);
-  };
+  useEffect(() => { globe?.setLayers(cinema ? { ...layers, links: true, shipments: true, labels: true } : layers); }, [globe, layers, cinema]);
   useEffect(() => { globe?.setCommodity(commodity); }, [globe, commodity]);
 
   useEffect(() => {
@@ -156,7 +169,7 @@ export function App({ initial }: { initial: RunSet }) {
   }, [globe, kinds, conflict]);
 
   useEffect(() => {
-    if (!playing || !globe || page !== 'globe' || intro !== 'done') return;
+    if (!playing || !globe || page !== 'globe') return;
     let raf = 0;
     let last = performance.now();
     const step = (now: number) => {
@@ -189,7 +202,9 @@ export function App({ initial }: { initial: RunSet }) {
             d.holdUntil = now + 1900 + b.text.length * 32;
             setBeat(b);
             // The stop's country comes forward: outline, labelled sites, and the lanes that feed and leave it.
-            const alt = b.kind === 'beat' ? globe.spotlight(b.countryId ?? null) : 1.5;
+            const lit = b.kind === 'beat' ? globe.spotlight(b.countryId ?? null) : 1.5;
+          // A stop with no country is a strait: go in close.
+          const alt = b.kind === 'beat' && !b.countryId ? 0.36 : lit;
             const same = b.kind === 'beat' && !!b.countryId && b.countryId === d.country;
             // Already here: glide to the new spot at the height the camera has, never out and back in.
             if (b.lonLat) globe.focus(b.lonLat, same ? Math.min(alt, globe.altitude()) : alt);
@@ -212,7 +227,7 @@ export function App({ initial }: { initial: RunSet }) {
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [playing, globe, quiet, page, intro]);
+  }, [playing, globe, quiet, page]);
 
   const select = useCallback((s: Selection | null, fly = true) => {
     setSelection(s);
@@ -248,7 +263,10 @@ export function App({ initial }: { initial: RunSet }) {
         const runId = next.runIds?.adaptive;
         if (next.events.length && runId && engine.llm) {
           setWriting(true);
-          void narrate(runId, NARRATION_PROMPT).then((n) => {
+          // Tell the narrator about the viewer's own order, so the story can say what happens to it.
+          const order = deliveryEstimate(world, next, next.events);
+          const about = order ? ` The viewer placed an order: a ${order.item} from ${order.from} to ${order.to}. A rough estimate from this run puts it at about ${order.days} days door to door against ${order.normalDays} normally. One finding must say plainly what the events mean for that order.` : '';
+          void narrate(runId, NARRATION_PROMPT + about).then((n) => {
             if (stale) return;
             setWriting(false);
             const written = n && llmStory(world, next, 'adaptive', n.findings, n.model);
@@ -292,9 +310,8 @@ export function App({ initial }: { initial: RunSet }) {
 
   return (
     <FragmsTheme theme={THEME}>
-      <div className={`app${cinema && onGlobe ? ' cinema' : ''}${intro !== 'done' && onGlobe ? ' intro' : ''}`}>
+      <div className={`app${cinema && onGlobe ? ' cinema' : ''}`}>
         <GlobeView world={world} flights={flights} onReady={setGlobe} onSelect={select} />
-        {onGlobe && intro !== 'done' && <Opening leaving={intro === 'spinning'} onEnter={enter} />}
 
         <header className="top">
           <div className="top-left">
@@ -337,6 +354,7 @@ export function App({ initial }: { initial: RunSet }) {
         <div hidden={!onGlobe}>
           <Bar events={events} view={view} tick={tick} playing={playing} seed={seed}
             status={sim.error ?? (sim.progress !== null ? `Simulating in the engine… ${Math.round(sim.progress * 100)}%` : estimateText)}
+            action={proposal?.edgeIdx != null && sim.progress === null && !sim.error ? { label: applied ? 'Undo' : 'Use this route', onClick: () => setApplied((a) => !a) } : null}
             onEvents={changeEvents} onView={setView} onTick={setTick} onPlay={setPlaying} />
         </div>
 

@@ -1,5 +1,6 @@
 // The one thing always on screen: a Fragms Composer for describing events,
 // the event waiting for approval, and a slim timeline.
+import { Snow } from './Snow';
 import { useEffect, useId, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Pause, Play, X } from 'lucide-react';
@@ -43,6 +44,8 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
 interface Props {
   /** Engine progress or the last simulation error, shown above the composer. */
   status?: string | null;
+  /** A button shown with the status line. */
+  action?: { label: string; onClick: () => void } | null;
   events: WorldEvent[];
   view: ScenarioKind;
   tick: number;
@@ -55,7 +58,7 @@ interface Props {
   seed?: { text: string; n: number } | null;
 }
 
-export function Bar({ status, events, view, tick, playing, onEvents, onView, onTick, onPlay, seed }: Props) {
+export function Bar({ status, action, events, view, tick, playing, onEvents, onView, onTick, onPlay, seed }: Props) {
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<WorldEvent | null>(null);
   const [note, setNote] = useState('');
@@ -76,7 +79,7 @@ export function Bar({ status, events, view, tick, playing, onEvents, onView, onT
 
   return (
     <div className="dock">
-      {(status || note) && <p className="dock-note" role="status">{status || note}</p>}
+      {(status || note) && <p className="dock-note" role="status">{status || note}{status && action && <button type="button" className="dock-act" onClick={action.onClick}>{action.label}</button>}</p>}
 
       {draft && (
         <div className="glass approve">
@@ -112,6 +115,8 @@ export function Bar({ status, events, view, tick, playing, onEvents, onView, onT
         </ul>
       )}
 
+      <div className="snowbox">
+      <Snow />
       <Composer
         variant="glass"
         size="medium"
@@ -133,6 +138,7 @@ export function Bar({ status, events, view, tick, playing, onEvents, onView, onT
           onSelect: () => { setDraft(null); setNote(''); onEvents(p.events()); },
         }))}
       />
+      </div>
 
       <div className="time">
         <button className="round" aria-label={playing ? 'Pause' : 'Play'} onClick={() => { if (!playing && tick >= HORIZON) onTick(0); onPlay(!playing); }}>
