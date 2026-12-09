@@ -1,166 +1,277 @@
-// The method, written up as a short scientific paper. Every equation mirrors
-// src/sim/engine.ts and src/sim/world.ts; change them together.
+// How the simulation works, written against the CASCADE backend (backend/docs/ARCHITECTURE.md,
+// crates/engine/src/sim.rs). The figures read the live world, so they stay true when it changes;
+// the constants quoted in the text are the engine's defaults and must be changed with it.
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
 import { ChevronDown } from 'lucide-react';
-import { HORIZON } from '../sim/engine';
-import { RECIPE } from '../sim/world';
 import { SECTORS, SECTOR_LABEL } from '../sim/types';
-import type { World } from '../sim/types';
+import type { SectorId, World } from '../sim/types';
 
 const R = String.raw;
+const HORIZON = 90;
 
 function M({ children }: { children: string }) {
   const html = useMemo(() => katex.renderToString(children, { throwOnError: false }), [children]);
   return <span dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
-function Eq({ n, children }: { n: number; children: string }) {
+function Eq({ children }: { children: string }) {
   const html = useMemo(() => katex.renderToString(children, { displayMode: true, throwOnError: false }), [children]);
+  return <div className="eq"><div dangerouslySetInnerHTML={{ __html: html }} /></div>;
+}
+
+const num = (v: number, d = 0) => v.toLocaleString('en-GB', { maximumFractionDigits: d, minimumFractionDigits: d });
+const MODE_LABEL: Record<string, string> = { domestic: 'Domestic', road: 'Road', rail: 'Rail', sea: 'Sea', air: 'Air', pipeline: 'Pipeline', land: 'Land' };
+
+/** Figure 1. Pick a buyer and a good; see who supplies it, how, and how long it takes. */
+function Sourcing({ world }: { world: World }) {
+  const [country, setCountry] = useState(() => (world.countryById.has('CZE') ? 'CZE' : world.countries[0].id));
+  const buyers = world.nodes.filter((n) => n.countryId === country && n.inputs.length > 0);
+  const [buyerId, setBuyerId] = useState('');
+  const buyer = buyers.find((n) => n.id === buyerId) ?? buyers.find((n) => n.sector === 'automotive') ?? buyers[0];
+  const [good, setGood] = useState<SectorId | ''>('');
+  const input = buyer?.inputs.find((i) => i.commodity === good) ?? buyer?.inputs[0];
+
+  const lanes = (input?.edges ?? []).map((i) => world.edges[i]).sort((a, b) => b.baseFlow - a.baseFlow);
+  const total = lanes.reduce((a, e) => a + e.baseFlow, 0);
+  const active = lanes.filter((e) => !e.candidate);
+  const dormant = lanes.filter((e) => e.candidate);
+  const lead = total > 0 ? active.reduce((a, e) => a + e.leadTime * e.baseFlow, 0) / total : 0;
+  const name = (id: string) => world.countryById.get(id)?.name ?? id;
+
   return (
-    <div className="eq">
-      <div dangerouslySetInnerHTML={{ __html: html }} />
-      <span className="eq-n">({n})</span>
-    </div>
+    <figure className="x-fig">
+      <div className="x-controls">
+        <label>Buyer in
+          <select value={country} onChange={(e) => { setCountry(e.target.value); setBuyerId(''); setGood(''); }}>
+            {world.countries.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </label>
+        <label>Who
+          <select value={buyer?.id ?? ''} onChange={(e) => { setBuyerId(e.target.value); setGood(''); }}>
+            {buyers.map((n) => <option key={n.id} value={n.id}>{n.kind === 'households' ? 'Households' : SECTOR_LABEL[n.sector!]}</option>)}
+          </select>
+        </label>
+        <label>Needs
+          <select value={input?.commodity ?? ''} onChange={(e) => setGood(e.target.value as SectorId)}>
+            {buyer?.inputs.map((i) => <option key={i.commodity} value={i.commodity}>{SECTOR_LABEL[i.commodity]}</option>)}
+          </select>
+        </label>
+      </div>
+      {input && (
+        <>
+          <p className="x-lead">
+            {buyer.kind === 'households' ? 'Households' : `${SECTOR_LABEL[buyer.sector!]} producers`} in {name(country)} use{' '}
+            <b>{num(input.need, 1)}</b> units of {SECTOR_LABEL[input.commodity].toLowerCase()} a day
+            {buyer.kind === 'sector' && <> ({num(input.coef, 2)} per unit of output)</>}, arriving after{' '}
+            <b>{num(lead, 1)} days</b> on average over {active.length} {active.length === 1 ? 'lane' : 'lanes'}.
+          </p>
+          <ul className="x-bars">
+            {active.map((e) => {
+              const s = world.nodes[e.supplier];
+              return (
+                <li key={e.id}>
+                  <span>{name(s.countryId)}</span>
+                  <i><i style={{ width: `${(e.baseFlow / (active[0]?.baseFlow || 1)) * 100}%` }} /></i>
+                  <b>{num((e.baseFlow / total) * 100)}%</b>
+                  <small>{MODE_LABEL[e.transport ?? e.mode]} · {e.leadTime} {e.leadTime === 1 ? 'day' : 'days'}{e.chokepoints?.length ? ` · via ${e.chokepoints.join(', ').replace(/_/g, ' ')}` : ''}</small>
+                </li>
+              );
+            })}
+          </ul>
+          {dormant.length > 0 && (
+            <p className="x-note">
+              Dormant alternatives an agent may switch on:{' '}
+              {dormant.map((e) => `${name(world.nodes[e.supplier].countryId)} (${MODE_LABEL[e.transport ?? e.mode].toLowerCase()}, ${e.leadTime} d)`).join(', ')}.
+            </p>
+          )}
+        </>
+      )}
+      <figcaption>Figure 1. Sourcing in the live world. Shares are of baseline daily flow.</figcaption>
+    </figure>
+  );
+}
+
+const STEPS: { title: string; body: ReactNode }[] = [
+  {
+    title: 'Events',
+    body: <>Every active event contributes a multiplier to what it targets. Concurrent shocks multiply, and the product is clamped: capacity, demand and trade capacity to 0–3, lead time to 0.5–10, transport cost to 0.5–20.</>,
+  },
+  { title: 'Arrivals', body: <>Shipments whose lead time has elapsed land in the buyer's inventory. Nothing is lost in transit.</> },
+  { title: 'Agent actions', body: <>Actions the engine validated in the previous round take effect now: adjusted orders, switched suppliers, new safety stock or production plans.</> },
+  {
+    title: 'Production',
+    body: (
+      <>
+        Each producer plans to meet a smoothed estimate of demand <M>{R`\hat d_i`}</M> and to rebuild an output buffer of <M>{R`B=3`}</M> days over <M>{R`\tau=4`}</M> days.
+        Output is the smallest of capacity, plan and what the scarcest input allows:
+        <Eq>{R`y_i=\min\Bigl\{\kappa_i\,m^{\text{cap}}_i,\ \ \hat d_i+\frac{B\,\hat d_i-O_i}{\tau},\ \ \min_j\frac{I_{ij}}{a_{ij}}\Bigr\}`}</Eq>
+        The engine records which of the three was binding; that is the “limited by” you see in the log.
+      </>
+    ),
+  },
+  {
+    title: 'Household demand',
+    body: (
+      <>
+        Households want their baseline amount, scaled by any demand shock and by yesterday's consumer price with elasticity 0.3. What is not on the shelf is lost and counted as unmet demand.
+        <Eq>{R`c_{hj}=\min\bigl\{D_{hj}\,m^{\text{dem}}_h\,p_{hj}^{-0.3},\ I_{hj}\bigr\}`}</Eq>
+      </>
+    ),
+  },
+  {
+    title: 'Orders and dispatch',
+    body: (
+      <>
+        Buyers order what they use plus a correction that closes the gap between target and actual stock, counting goods already on the way, capped at three times daily use:
+        <Eq>{R`q_{ij}=u_{ij}+\frac{u_{ij}\,\sigma_i+\sum_e s_e\,u_{ij}\,(\ell_e-1)-(I_{ij}+T_{ij})}{\tau},\qquad 0\le q_{ij}\le 3\,u_{ij}`}</Eq>
+        The order is split across lanes by planned share and clipped by each lane's capacity. Volume a lane cannot carry is not rerouted by the engine; rerouting is the agents' job. A supplier short of stock rations every customer in proportion.
+      </>
+    ),
+  },
+  {
+    title: 'Prices',
+    body: (
+      <>
+        Prices are relative indices, 1 at baseline. A producer's target rises with the share of orders it could not fill and with 60% of the rise in its input costs; the price moves a quarter of the way there each day and stays within 0.5–5.
+        <Eq>{R`p^{*}_i=\bigl(1+1.5\,\text{shortage}_i\bigr)\bigl(1+0.6\,\min(1,\textstyle\sum_j a_{ij})\,(\bar p^{\,\text{in}}_i-1)\bigr),\qquad p_i\leftarrow p_i+0.25\,(p^{*}_i-p_i)`}</Eq>
+      </>
+    ),
+  },
+  {
+    title: 'Status and causes',
+    body: <>Nodes that change status (ok, warning, critical) emit a record that names its causes: the events acting on the node or its inbound lanes, and the latest trouble record of its suppliers. Invariants are checked every day: no negative or non-finite stock, output within capacity, dispatch within orders.</>,
+  },
+];
+
+/** Figure 2. The eight steps of one simulated day, one at a time. */
+function Day() {
+  const [at, setAt] = useState(3);
+  return (
+    <figure className="x-fig">
+      <ol className="x-steps">
+        {STEPS.map((s, i) => (
+          <li key={s.title}><button aria-pressed={i === at} onClick={() => setAt(i)}><em>{i + 1}</em>{s.title}</button></li>
+        ))}
+      </ol>
+      <div className="x-step" key={at}>{STEPS[at].body}</div>
+      <figcaption>Figure 2. One day in the engine. The order is fixed, which is part of what makes runs reproducible.</figcaption>
+    </figure>
   );
 }
 
 interface Section { id: string; title: string; body: ReactNode }
 
 function sections(world: World): Section[] {
-  const sites = world.nodes.filter((n) => n.kind === 'sector').length;
-  const active = world.edges.filter((e) => !e.candidate).length;
+  const producers = world.nodes.filter((n) => n.kind === 'sector');
+  const active = world.edges.filter((e) => !e.candidate);
+  const modes = new Map<string, number>();
+  for (const e of active) if (!e.hidden) modes.set(e.transport ?? e.mode, (modes.get(e.transport ?? e.mode) ?? 0) + e.baseFlow);
+  const modeTotal = [...modes.values()].reduce((a, b) => a + b, 0);
+  // Input coefficients as the world has them, averaged over the producers of each sector.
+  const coef = (k: SectorId, j: SectorId) => {
+    const of = producers.filter((n) => n.sector === k);
+    const vals = of.map((n) => n.inputs.find((i) => i.commodity === j)?.coef ?? 0);
+    return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
+  };
+  const name = (id: string) => { const n = world.nodeById.get(id); const c = world.countryById.get(n?.countryId ?? id.split(':')[0])?.name ?? id; return n?.kind === 'households' ? `${c} households` : n?.sector ? `${c} ${SECTOR_LABEL[n.sector].toLowerCase()}` : c; };
+
   return [
     {
-      id: 'introduction', title: 'Introduction',
+      id: 'idea', title: 'The idea',
       body: (
         <>
           <p>
-            A disruption at one point of a production network does not stay there. A plant that loses an input cuts its own
+            A disruption at one point of a production network does not stay there. A plant that loses an input cuts its
             output, its customers run down their stocks, and the shortfall travels downstream with a delay set by transport
-            times and inventory buffers. Input–output economics describes the structure of these dependencies <cite>[1]</cite>;
-            the literature on production networks shows that shocks to individual suppliers propagate and can add up to
-            aggregate fluctuations <cite>[2, 3, 4]</cite>; and disaster-impact models add inventories and rationing to trace the
-            path of recovery <cite>[5, 6]</cite>.
+            times and inventory buffers <cite>[1–4]</cite>. Meridian lets you describe an event in a sentence and watch that
+            happen.
           </p>
           <p>
-            Meridian is a small model in that tradition, built to be watched. It answers three questions for any described
-            event: what breaks, in what order, and how much of the damage a set of adaptive firms can avoid. It does so by
-            running the same world three times: a <em>baseline</em> without the event, a <em>disrupted</em> run in which
-            every firm keeps its original sourcing, and an <em>adaptive</em> run in which agents may re-source and re-stock
-            subject to validation by the engine.
+            The division of labour is strict: <b>AI decides, the engine computes.</b> A language model may read your
+            sentence, propose what companies do, and explain the outcome. It never changes a number. Every quantity on
+            screen comes from CASCADE, a deterministic simulation engine written in Rust, which validates each proposal
+            before applying it.
           </p>
+          <p>Every scenario is run three times on the same world, so each number has something to be compared with:</p>
+          <ul className="p-list">
+            <li><b>Baseline.</b> No event. By construction a steady state: every indicator stays where it starts.</li>
+            <li><b>Disrupted.</b> The event happens and every company keeps its original sourcing.</li>
+            <li><b>Adaptive.</b> The event happens and {world.agents.length} agents may re-source, re-stock and reroute.</li>
+          </ul>
           <p>
-            The model is deliberately not a forecast. Quantities are in abstract units, the network is a stylised sketch of
-            world trade, and the present implementation runs in the browser as a stand-in for the backend. What the model
-            does guarantee is internal consistency: it is deterministic, it conserves goods, and every recorded effect can be
-            traced to its cause.
+            Disrupted minus baseline is the damage of the shock. Adaptive minus disrupted is what adaptation is worth, and
+            it is not always positive: agents competing for the same scarce supplier can make things worse.
           </p>
         </>
       ),
     },
     {
-      id: 'network', title: 'The network',
+      id: 'world', title: 'The world',
       body: (
         <>
           <p>
-            The world is a directed graph <M>{R`G=(V,E)`}</M>. Nodes are either <em>sector sites</em>, a sector located in a
-            real city, or the <em>households</em> of a country. The current world has {world.countries.length} countries,{' '}
-            {sites} sector sites and {world.countries.length} household nodes (<M>{R`|V|=${world.nodes.length}`}</M>), joined
-            by <M>{R`|E|=${world.edges.length}`}</M> supply links of which {active} carry goods at baseline and the rest are
-            dormant alternatives.
+            The world is a directed graph. Its {world.nodes.length} nodes are either a producing sector of an economy or
+            that economy's households: {world.countries.length} economies (one of them an aggregated Rest of World),{' '}
+            {producers.length} producers in {SECTORS.length} sectors. Its {num(world.edges.length)} edges each carry one good
+            from one supplier to one buyer over one transport mode; {num(active.length)} are in use at baseline and the
+            rest are dormant alternatives.
           </p>
           <p>
-            Each site <M>i</M> in sector <M>{R`k(i)`}</M> produces one good with a fixed-proportions recipe: one unit of
-            output needs <M>{R`a_{k j}`}</M> units of each input good <M>j</M>. Households consume final goods in fixed
-            per-capita amounts scaled by a population weight <M>{R`w_c`}</M>.
+            <b>The data is synthetic.</b> Volumes are normalised daily units at reference prices, calibrated to be
+            internally consistent, not taken from trade statistics. Final demand per economy is set first; sourcing shares
+            follow from a home bias per sector, each exporter's strength and a distance term, keeping the four strongest
+            foreign suppliers; production then solves the Leontief system <M>{R`x=Ax+f`}</M> <cite>[1]</cite>, so that
+            every producer makes exactly what its customers order.
           </p>
+          <Sourcing world={world} />
           <table className="p-table">
-            <caption>Table 1. Input coefficients <M>{R`a_{kj}`}</M>: units of input (column) per unit of output (row).</caption>
+            <caption>Table 1. Units of input (column) needed per unit of output (row), averaged over producers.</caption>
             <thead><tr><th>Output</th>{SECTORS.map((s) => <th key={s} className="r">{SECTOR_LABEL[s]}</th>)}</tr></thead>
             <tbody>
               {SECTORS.map((k) => (
-                <tr key={k}><td>{SECTOR_LABEL[k]}</td>{SECTORS.map((j) => <td key={j} className="r num">{RECIPE[k][j]?.toFixed(2) ?? '·'}</td>)}</tr>
+                <tr key={k}><td>{SECTOR_LABEL[k]}</td>{SECTORS.map((j) => { const v = coef(k, j); return <td key={j} className="r num">{v > 0.0005 ? v.toFixed(2) : '·'}</td>; })}</tr>
               ))}
             </tbody>
           </table>
           <p>
-            Sourcing follows a gravity rule. A buyer <M>b</M> ranks every producer <M>p</M> of the good it needs by
+            Lead times depend on the mode: one day at home, two by road and three by rail inside Europe, two to three by
+            air, and by sea the route distance at 650 km a day plus four port days. A sea lane also lists the chokepoints
+            it crosses (Malacca, Bab-el-Mandeb, Suez, Gibraltar, Hormuz, Bosporus, Panama), which is how closing a strait
+            finds the lanes it affects.
           </p>
-          <Eq n={1}>{R`s_{pb}=\frac{w_p\,\beta_{pb}}{1+d_{pb}/5000\ \text{km}},\qquad \beta_{pb}=\begin{cases}3 & \text{same country}\\ 1 & \text{otherwise}\end{cases}`}</Eq>
+          <ul className="x-bars compact">
+            {[...modes.entries()].sort((a, b) => b[1] - a[1]).map(([m, v]) => (
+              <li key={m}><span>{MODE_LABEL[m] ?? m}</span><i><i style={{ width: `${(v / Math.max(...modes.values())) * 100}%` }} /></i><b>{num((v / modeTotal) * 100)}%</b></li>
+            ))}
+          </ul>
+          <p className="x-caption">Share of cross-border baseline flow by transport mode.</p>
           <p>
-            where <M>{R`w_p`}</M> is the producer's size and <M>{R`d_{pb}`}</M> the great-circle distance. The two best-ranked
-            producers supply the buyer with shares proportional to their scores; the third becomes a candidate link with a
-            share of zero that an agent may later activate. Baseline outputs are then solved backwards from household demand,
-            so that every site produces exactly what its customers order, and capacity is set to
-            <M>{R`\ \kappa_i = 1.15\,\bar y_i + 0.12\,w_i`}</M>, leaving about 15% of slack.
-          </p>
-          <p>
-            Links are carried by land inside a trade bloc, by air for electronics, and otherwise by sea along a hand-drawn
-            lane graph routed with Dijkstra's algorithm. Lead times in days are
-          </p>
-          <Eq n={2}>{R`\ell_e=\begin{cases}2+\lceil d^{\text{sea}}_e/850\rceil & \text{sea}\\ 1+\lceil d_e/700\rceil & \text{land}\\ 2\ \text{or}\ 3 & \text{air, below or above 9000 km}\end{cases}`}</Eq>
-          <p>
-            A sea link also records which chokepoints it crosses (Suez and the Red Sea, Panama, Malacca, Hormuz, the Taiwan
-            and Luzon straits), which is how an event on a passage finds the lanes it affects.
+            Inventories start at their safety-stock targets (7 days for households, 6 for automotive, 8 for consumer goods,
+            10 for electronics, 12 for the rest) and every lane starts with its shipments already in transit.
           </p>
         </>
       ),
     },
     {
-      id: 'dynamics', title: 'Dynamics',
+      id: 'day', title: 'One simulated day',
       body: (
         <>
           <p>
-            Time advances in days, <M>{R`t=1,\dots,${HORIZON}`}</M>. Each node holds an inventory <M>{R`I_{ij}`}</M> of every
-            input <M>j</M>, a count <M>{R`T_{ij}`}</M> of goods ordered but not yet arrived, and, for sites, a stock of
-            finished output <M>{R`O_i`}</M>. A day runs through the following steps in a fixed order.
+            Time advances in days, {HORIZON} of them. Each day runs the same eight steps in the same order. Select a step
+            to see what it does.
           </p>
-          <h3>Production</h3>
+          <Day />
           <p>
-            A site tracks its order book with an exponential average <M>{R`\bar e_i`}</M> and aims to keep two days of output
-            in stock. With <M>{R`r_i=\max(\bar y_i,\bar e_i)`}</M>, desired output is
+            The ordering rule is the anchoring-and-adjustment rule Sterman estimated on human decision makers{' '}
+            <cite>[7]</cite>, with full accounting of the supply line: <M>{R`\sigma_i`}</M> is the safety stock in days,{' '}
+            <M>{R`T_{ij}`}</M> what is in transit, and the middle term the pipeline a buyer expects to have on the way in
+            steady state. Only an unexpected shortfall raises orders, which keeps the baseline flat and limits the
+            bullwhip effect. Inventories and rationing in the tradition of disaster-impact models <cite>[5, 6]</cite> set
+            the pace of recovery.
           </p>
-          <Eq n={3}>{R`p^{*}_i(t)=\bar e_i+\tfrac{1}{3}\bigl(2\,r_i-O_i\bigr)`}</Eq>
-          <p>and realised output is the Leontief minimum of that target, capacity and available inputs:</p>
-          <Eq n={4}>{R`p_i(t)=\min\Bigl\{\operatorname{clip}\bigl(p^{*}_i,\,0,\,\kappa_i\,m^{\text{cap}}_i(t)\bigr),\ \min_j \frac{I_{ij}}{a_{k(i)j}}\Bigr\}`}</Eq>
-          <p>
-            Here <M>{R`m^{\text{cap}}_i(t)`}</M> is the capacity multiplier imposed by any active event (1 when there is none).
-            Inputs are consumed in proportion, <M>{R`I_{ij}\leftarrow I_{ij}-a_{k(i)j}\,p_i`}</M>. Households consume
-            <M>{R`\ \min\{D_{cj}\,m^{\text{dem}}_c(t),\ I_{cj}\}`}</M> of each good and the rest of their demand is lost.
-          </p>
-          <h3>Ordering</h3>
-          <p>
-            Orders follow an anchoring-and-adjustment rule of the kind estimated on human decision makers by Sterman{' '}
-            <cite>[7]</cite>, with full accounting of the supply line. Expected use is
-            <M>{R`\ u_{ij}=\bar u_{ij}\cdot\operatorname{clip}(\bar e_i/\bar y_i,\,0.5,\,1.6)`}</M> for sites and
-            <M>{R`\ D_{cj}\,m^{\text{dem}}_c`}</M> for households. The node orders its use plus a correction that closes the
-            gap to its target stock over <M>{R`\tau=5`}</M> days:
-          </p>
-          <Eq n={5}>{R`q^{\text{tot}}_{ij}=\max\Bigl\{0,\ u_{ij}+\frac{u_{ij}\,\sigma_i-I_{ij}-\bigl(T_{ij}-P_{ij}\bigr)}{\tau}\Bigr\},\qquad P_{ij}=\sum_{e\in E_{ij}}u_{ij}\,s_e\,\max(0,\ell_e m^{\text{lead}}_e-1)`}</Eq>
-          <p>
-            <M>{R`\sigma_i`}</M> is the safety stock in days (5 for sites, 4 for households) and <M>{R`P_{ij}`}</M> is the
-            pipeline the node expects to have in transit in steady state, so only an <em>unexpected</em> shortfall in transit
-            raises orders. The total is split across suppliers by sourcing shares <M>{R`s_e`}</M> and capped by what each lane
-            can carry:
-          </p>
-          <Eq n={6}>{R`q_e=\min\bigl\{s_e\,q^{\text{tot}}_{ij},\ u_{ij}\,s_e\,h_e\bigr\},\qquad h_e=\begin{cases}m^{\text{trade}}_e(t) & m^{\text{trade}}_e<1\\ 1.3 & \text{otherwise}\end{cases}`}</Eq>
-          <h3>Allocation and transport</h3>
-          <p>A supplier that cannot fill every order rations pro rata. With total requests <M>{R`Q_i=\sum_{e\in\text{out}(i)}q_e`}</M>,</p>
-          <Eq n={7}>{R`\rho_i(t)=\min\Bigl\{1,\ \frac{O_i}{Q_i}\Bigr\},\qquad x_e(t)=\rho_i\,q_e`}</Eq>
-          <p>
-            and each shipment <M>{R`x_e`}</M> arrives at the buyer after
-            <M>{R`\ \max\{1,\operatorname{round}(\ell_e\,m^{\text{lead}}_e)\}`}</M> days. The order book is updated as
-            <M>{R`\ \bar e_i\leftarrow 0.7\,\bar e_i+0.3\,Q_i`}</M>.
-          </p>
-          <h3>Prices</h3>
-          <p>
-            Prices are an indicator of scarcity and do not feed back into quantities. Each site carries an index that moves a
-            quarter of the way each day towards a target set by its fill rate:
-          </p>
-          <Eq n={8}>{R`\pi_i(t)=\operatorname{clip}\Bigl(\pi_i(t-1)+0.25\,\bigl[\,1+2\,(1-\rho_i)-\pi_i(t-1)\bigr],\ 0.5,\ 4\Bigr)`}</Eq>
         </>
       ),
     },
@@ -169,118 +280,144 @@ function sections(world: World): Section[] {
       body: (
         <>
           <p>
-            An event is a title, a window <M>{R`[t_0,t_1)`}</M> and a list of effects. Each effect names a set of targets
-            (sector sites, trade links or whole countries) and multiplies one parameter while the event is active:
-            production capacity, household demand, link capacity or link lead time. Overlapping events compound
-            multiplicatively, and the product is clipped to a safe range:
+            An event has a title, a window of days and a list of effects. Each effect multiplies one metric on a set of
+            targets while the event is active.
           </p>
-          <Eq n={9}>{R`m^{\bullet}_x(t)=\operatorname{clip}\Bigl(\prod_{v:\ t_0^{v}\le t<t_1^{v},\ x\in\text{targets}(v)}\mu_v\Bigr)`}</Eq>
+          <table className="p-table">
+            <caption>Table 2. What an effect can change.</caption>
+            <thead><tr><th>Metric</th><th>Acts on</th><th className="r">Range</th><th>Example</th></tr></thead>
+            <tbody>
+              <tr><td>Production capacity</td><td>Producers</td><td className="r num">0–3</td><td>Lockdown: 0.35</td></tr>
+              <tr><td>Demand</td><td>Households</td><td className="r num">0–3</td><td>Panic buying: 1.4</td></tr>
+              <tr><td>Trade capacity</td><td>Lanes</td><td className="r num">0–3</td><td>Port strike: 0.4</td></tr>
+              <tr><td>Lead time</td><td>Lanes</td><td className="r num">0.5–10</td><td>Rerouting round Africa: 1.5</td></tr>
+              <tr><td>Transport cost</td><td>Lanes</td><td className="r num">0.5–20</td><td>War-risk insurance: 1.3</td></tr>
+            </tbody>
+          </table>
           <p>
-            A country-level effect applies to every node in the country and to every cross-border link that starts or ends
-            there. A sentence typed into the composer is turned into such an event by an interpreter, which lists the
-            assumptions it had to make (for instance, that a closed passage keeps 40% of its capacity and adds 50% to transit
-            times). The event is only applied after the user approves that reading. The interpreter is currently a keyword
-            parser standing in for a language model.
+            Targets can be named as a sector (<code>TWN:electronics</code>, or <code>*:electronics</code> for all of them),
+            a country, a single lane, a transport mode or a chokepoint. A filter narrows the selection by good, by mode,
+            by trading partner and by direction (exports, imports or both).
+          </p>
+          <p>
+            A typed sentence becomes such an event through the interpreter: a language model constrained to a strict
+            schema and to the identifiers of this world. It must list every magnitude and duration it had to assume. The
+            engine then resolves each effect to concrete producers and lanes and rejects anything out of range; the model
+            gets one attempt to repair a rejected proposal. Effects that would select nothing, for instance a country
+            named as its own trading partner, are widened and the change is noted among the assumptions. Without a
+            language model, a keyword parser produces the same structure. You approve the reading before it runs.
           </p>
         </>
       ),
     },
     {
-      id: 'agents', title: 'Adaptive agents',
+      id: 'agents', title: 'Agents',
       body: (
         <>
           <p>
-            In the adaptive run, {world.agents.length} agents each control one or more nodes. Every seven days an agent
-            reviews the fill rate of each of its supply links over the past week,
-            <M>{R`\ f_e=\sum x_e/\sum q_e`}</M>, and may propose one typed action per input. The engine, not the agent,
-            decides whether the action is feasible, and an approved action takes effect on the following day.
+            In the adaptive run, {world.agents.length} aggregated actors make decisions. Each sees only its own slice of
+            the world: its nodes, its inbound lanes, the alternatives open to it, a market summary and recent records.
           </p>
-          <ol className="p-list">
-            <li>
-              <b>Switch supplier.</b> If a link with <M>{R`s_e>0.05`}</M> has <M>{R`f_e<0.8`}</M>, the agent looks for a
-              healthy alternative: a supplier filling at least 95% of its orders, with capacity and lane multipliers of at
-              least 0.9. It proposes moving 60% of the weak link's share to the alternative with the most spare capacity. The
-              engine accepts only if that spare capacity, net of what it has already promised to other agents in the same
-              round, covers the requested quantity; otherwise the action is rejected and logged with the reason.
-            </li>
-            <li>
-              <b>Raise safety stock.</b> If no healthy alternative exists and cover is below four days, the agent raises
-              <M>{R`\ \sigma_i`}</M> by three days, up to 14.
-            </li>
-            <li>
-              <b>Restore.</b> Once every original supplier is healthy again, sourcing shares and safety stock return to their
-              baseline values.
-            </li>
-          </ol>
+          <ul className="x-agents">
+            {world.agents.map((a) => (
+              <li key={a.id}>
+                <b>{a.name}</b><small>{a.kind}</small>
+                <span>{a.controlledNodeIds.map(name).join(', ')}</span>
+                <p>{a.objectives.join('. ')}.</p>
+              </li>
+            ))}
+          </ul>
           <p>
-            The policy is scripted today. It emits exactly the action schema a language-model agent would, so the two are
-            interchangeable behind the validation step, and the comparison between the disrupted and adaptive runs measures
-            the value of adaptation rather than of any particular policy.
+            They decide every seven days, and sooner when a node they control is in trouble (at most once every four
+            days). All agents in a round look at the same snapshot, so none reacts to another's move within the round.
+            There are five actions: adjust an order, switch supplier (which includes switching on a dormant lane or
+            another transport mode), set safety stock, adjust the production plan, or hold.
+          </p>
+          <p>
+            The default policy is rule-based: move volume away from impaired lanes to the best alternative (fastest when
+            cover is low, cheapest otherwise), raise safety stock during a disruption, and undo both afterwards. A
+            language-model policy can replace it; it reads the same observation through read-only tools and submits the
+            same action schema, and falls back to the rules on any error or timeout.
+          </p>
+          <p>
+            Either way the engine validates every proposal: ownership, references, quantities, capacity headroom at the
+            new supplier, what that kind of agent is allowed to do, and conflicts between agents in the same round.
+            Accepted actions apply the next day. Rejections are logged with the reason.
           </p>
         </>
       ),
     },
     {
-      id: 'indicators', title: 'Indicators',
+      id: 'reading', title: 'Reading the results',
       body: (
         <>
-          <p>Five world indicators are recorded each day, all relative to the baseline plan.</p>
-          <Eq n={10}>{R`\text{Fulfilment}(t)=\frac{\sum_c\sum_j \min\{D_{cj}m^{\text{dem}}_c,\,I_{cj}\}}{\sum_c\sum_j D_{cj}m^{\text{dem}}_c},\qquad \text{Production}(t)=\frac{\sum_i p_i(t)}{\sum_i \bar y_i}`}</Eq>
-          <Eq n={11}>{R`\text{Price}(t)=\frac{\sum_i \pi_i(t)\,\bar y_i}{\sum_i \bar y_i},\qquad \text{Trade}(t)=\frac{\sum_e x_e(t)}{\sum_e \bar x_e},\qquad \text{Cover}(t)=\frac{1}{|V^{+}|}\sum_{i\in V^{+}} \min_j\frac{I_{ij}}{u_{ij}}`}</Eq>
+          <p>The charts and panels show indicators the engine computes each day, relative to baseline.</p>
+          <table className="p-table">
+            <caption>Table 3. Indicators.</caption>
+            <thead><tr><th>Indicator</th><th>Meaning</th></tr></thead>
+            <tbody>
+              <tr><td>Household demand met</td><td>Share of what households wanted that was on the shelf.</td></tr>
+              <tr><td>Industrial output</td><td>Total production over baseline production.</td></tr>
+              <tr><td>Prices</td><td>Output-weighted average of the price indices, 100 at baseline.</td></tr>
+              <tr><td>Trade volume</td><td>Goods dispatched on all lanes over baseline.</td></tr>
+              <tr><td>Unmet demand</td><td>Running total of household demand that was lost.</td></tr>
+              <tr><td>Recovery</td><td>First day after which demand met stays at or above 98%.</td></tr>
+            </tbody>
+          </table>
           <p>
-            <M>{R`V^{+}`}</M> is the set of nodes that use inputs, and cover is capped at 30 days per node. Unmet demand is the running sum of the numerator gap in (10). The shading of
-            a country on the globe is its stress,
+            One number is computed by this app, not by the engine: the <b>stress</b> that shades a country on the globe,
           </p>
-          <Eq n={12}>{R`S_c(t)=\operatorname{clip}\Bigl(\max\Bigl\{1-\frac{\text{met}_c}{\text{demand}_c},\ 0.7\Bigl(1-\frac{\sum_{i\in c}\min(p_i,\bar y_i)}{\sum_{i\in c}\bar y_i}\Bigr)\Bigr\},\,0,\,1\Bigr)`}</Eq>
+          <Eq>{R`S_c=\max\bigl\{\,1-\text{demand met}_c,\ \ 0.7\,(1-\text{output}_c)\,\bigr\}`}</Eq>
           <p>
-            and recovery time is the number of days from the start of the first event until fulfilment stays at or above 98%
-            for the remainder of the run.
+            Shipments drawn on the globe are also a rendering: the engine reports the flow on each lane per day, and the
+            app thins that into the moving dots you see.
+          </p>
+          <p>
+            <b>Narration.</b> After a run, an analyst model may write the captions of the guided playback. It is given
+            the run's log and must cite record identifiers; the backend checks that each cited record exists, and the app
+            places each caption where its cited records point. If no model answers, captions are assembled directly from
+            the log.
           </p>
         </>
       ),
     },
     {
-      id: 'properties', title: 'Properties',
+      id: 'trust', title: 'What you can rely on',
       body: (
         <>
           <p>
-            <b>Determinism.</b> The engine uses no random numbers and iterates nodes, links and agents in a fixed order, so
-            the same world and events always produce the same run. This is what makes the three scenarios comparable day by
-            day.
+            <b>Reproducible.</b> The engine has no clock, no IO and no unordered iteration. A run is identified by its
+            world, events, seed and engine version, and stored with a SHA-256 digest of its full-precision frames.
+            Re-running from the stored proposals must reproduce the digest. Language-model output is contained the same
+            way: what is stored and replayed is the validated proposal, not the text.
           </p>
           <p>
-            <b>Stationary baseline.</b> With no events, the initial state is a fixed point. Inventories start at
-            <M>{R`\ I_{ij}=u_{ij}\sigma_i`}</M>, the pipeline starts full with one shipment per link per day of lead time, and
-            finished stock starts at <M>{R`2\bar y_i`}</M>. After the day's arrivals the goods in transit equal
-            <M>{R`\ P_{ij}`}</M>, so the correction term in (5) vanishes and <M>{R`q^{\text{tot}}_{ij}=u_{ij}`}</M>; requests
-            equal baseline output, <M>{R`\rho_i=1`}</M>, and (3) returns <M>{R`p^{*}_i=\bar y_i`}</M>. Every indicator
-            therefore stays at its baseline value, and any deviation in a scenario run is attributable to its events.
+            <b>Steady baseline.</b> With no event nothing moves: inventories sit at target, pipelines are full, orders
+            equal use. Any deviation in a scenario is therefore caused by its events.
           </p>
           <p>
-            <b>Conservation.</b> Goods are created only by production and removed only by consumption. A unit shipped leaves
-            the supplier's stock on the day of dispatch and enters the buyer's inventory on arrival; nothing is lost in
-            transit. After every run the engine checks that all recorded quantities are finite and non-negative and fails
-            loudly otherwise.
+            <b>Traceable.</b> Every record names the records that caused it. Following those links from any shortage
+            reaches an event in finitely many steps; that is the “because” trail in the explorer.
           </p>
           <p>
-            <b>Traceability.</b> Each log record carries the identifiers of the records that caused it: a production cut
-            points to the input shortage behind it, the shortage to the supplier that rationed, and the supplier to the event.
-            Following these links from any outcome reaches an event in finitely many steps, which is what the explorer's
-            “because” trail displays.
+            <b>Guarded.</b> The engine checks its invariants every simulated day and fails the run loudly if stock goes
+            negative, output exceeds capacity or more is dispatched than was ordered.
           </p>
         </>
       ),
     },
     {
-      id: 'limitations', title: 'Limitations',
+      id: 'limits', title: 'Limits',
       body: (
         <ul className="p-list">
-          <li>The network is stylised: {world.countries.length} countries and six sectors, with site sizes and demand set by hand, not estimated from trade data.</li>
-          <li>Technology is fixed-proportions. Firms cannot substitute between inputs, which overstates short-run damage for goods that have substitutes.</li>
-          <li>Prices do not affect demand or sourcing, so there is no rationing by price and no demand destruction.</li>
-          <li>Capacity is fixed over the 90-day horizon; there is no investment, entry or exit.</li>
+          <li>The world is synthetic. It shows how shocks propagate through a plausible structure, not what would happen to real trade.</li>
+          <li>{world.countries.length} economies and {SECTORS.length} sectors is coarse. One node stands for a whole national industry.</li>
+          <li>Technology is fixed-proportions. Producers cannot substitute one input for another, which overstates short-run damage where substitutes exist.</li>
+          <li>Capacity is fixed over the {HORIZON}-day horizon: no investment, entry or exit.</li>
+          <li>Prices are scarcity indices that damp household demand. There are no exchange rates, contracts or financial constraints.</li>
           <li>Events are imposed, not predicted. The model says what follows from an assumed shock, never how likely the shock is.</li>
-          <li>The conflicts shown on the globe are a hand-compiled snapshot and are not connected to the simulation unless the user turns one into an event.</li>
+          <li>The magnitudes a language model assigns to a vague sentence are guesses, listed as assumptions for you to check.</li>
+          <li>The conflicts shown on the globe are a hand-compiled snapshot and do not feed the simulation unless you turn one into an event.</li>
         </ul>
       ),
     },
@@ -309,12 +446,10 @@ export default function Method({ world }: { world: World }) {
 
   return (
     <main className="page method">
-      {world.source === 'backend' && (
+      {world.source !== 'backend' && (
         <p className="method-note" role="note">
-          The app is running on the CASCADE backend. This paper documents the earlier in-browser model: the structure is
-          the same (Leontief production, order-up-to ordering, proportional rationing, lead times, scarcity prices, validated
-          agent actions), but the constants, the world data and some equations differ. The backend's own description is in
-          backend/docs/ARCHITECTURE.md.
+          The CASCADE backend is not reachable, so the app is running a small in-browser stand-in. This page describes
+          CASCADE; the figures below show the stand-in's world, which is smaller and simpler.
         </p>
       )}
       <nav className="toc" aria-label="Sections">
@@ -331,21 +466,26 @@ export default function Method({ world }: { world: World }) {
 
       <article className="paper">
         <header>
-          <p className="kicker">Meridian working paper · model {world.id}</p>
-          <h1>A deterministic network model of supply-chain disruption and adaptation</h1>
+          <p className="kicker">How it works · world {world.id}</p>
+          <h1>From a sentence to ninety simulated days</h1>
           <div className="abstract">
-            <h2>Abstract</h2>
+            <h2>In short</h2>
             <p>
-              We describe the model behind Meridian, a simulator that propagates a described real-world event through a
-              stylised global production network. Sites produce with fixed-proportions technology, hold input inventories,
-              order with an anchoring-and-adjustment rule that accounts for goods in transit, and ration pro rata when short.
-              Events act as time-limited multipliers on capacity, demand, link capacity and lead time. A set of agents may
-              re-source or re-stock every seven days, with each proposal validated by the engine. Running the same world
-              without the event, with it, and with adaptation separates the damage caused by the shock from the share that
-              adaptation avoids. The engine is deterministic, stationary in the absence of events, and records the causal
-              chain behind every outcome.
+              Meridian turns a described event into time-limited shocks on a synthetic world economy and simulates their
+              spread day by day with CASCADE, a deterministic engine. Producers make goods with fixed recipes, hold
+              inventories, order with a rule that accounts for goods in transit, and ration when short. Agents may adapt,
+              and the engine validates every move. Language models interpret, propose and explain; they never compute.
+              Running the world without the event, with it, and with adaptation separates the damage of the shock from
+              what adaptation changes.
             </p>
           </div>
+          <dl className="x-facts">
+            <div><dt>Economies</dt><dd>{world.countries.length}</dd></div>
+            <div><dt>Nodes</dt><dd>{world.nodes.length}</dd></div>
+            <div><dt>Supply lanes</dt><dd>{num(world.edges.length)}</dd></div>
+            <div><dt>Agents</dt><dd>{world.agents.length}</dd></div>
+            <div><dt>Days</dt><dd>{HORIZON}</dd></div>
+          </dl>
         </header>
 
         {list.map((s, i) => {

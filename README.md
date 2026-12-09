@@ -108,6 +108,6 @@ Backend commands (tests, lint, contract export) are in [`backend/README.md`](bac
 
 - The API has no authentication and allows any origin by default. Run it locally or behind
   something that adds both.
-- The method page describes the earlier in-browser model; the backend's model is documented in
-  `backend/docs/ARCHITECTURE.md`.
+- The method page quotes the engine's default constants; if they change in
+  `backend/crates/engine`, update `src/pages/Method.tsx` with them.
 - The Codex provider has no automated tests.
