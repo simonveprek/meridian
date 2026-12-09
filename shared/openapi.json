@@ -1,0 +1,3418 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "CASCADE API",
+    "description": "Global supply-chain simulator. AI decides, the engine computes. All numbers come from the deterministic engine; LLM output is validated before it touches state.",
+    "license": {
+      "name": "MIT",
+      "identifier": "MIT"
+    },
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/api/comparisons": {
+      "post": {
+        "tags": [
+          "comparisons"
+        ],
+        "summary": "Start comparable runs that share the initial state, seed and exogenous shocks.",
+        "operationId": "create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ComparisonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComparisonCreated"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/comparisons/{id}": {
+      "get": {
+        "tags": [
+          "comparisons"
+        ],
+        "summary": "Comparison status with aligned indicator series per scenario.",
+        "operationId": "get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComparisonInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/events/interpret": {
+      "post": {
+        "tags": [
+          "events"
+        ],
+        "summary": "Translate natural-language text into a typed, validated event proposal (LLM).",
+        "operationId": "interpret",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InterpretRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterpretResult"
+                }
+              }
+            }
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/events/validate": {
+      "post": {
+        "tags": [
+          "events"
+        ],
+        "summary": "Validate an event and preview the affected nodes, edges and countries.",
+        "operationId": "validate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ValidateEventRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventValidation"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/health": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Liveness plus versions and LLM configuration.",
+        "operationId": "health",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "summary": "List recent runs.",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "comparisonId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RunInfo"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "runs"
+        ],
+        "summary": "Create and start a simulation run.",
+        "operationId": "create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunCreated"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs/{id}": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "summary": "Run status and metadata.",
+        "operationId": "get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs/{id}/cancel": {
+      "post": {
+        "tags": [
+          "runs"
+        ],
+        "summary": "Cancel a queued or running run.",
+        "operationId": "cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunInfo"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs/{id}/decisions": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "summary": "Validated agent decisions with outcomes.",
+        "operationId": "decisions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AgentDecision"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs/{id}/events": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "summary": "Event log (append-only records with causal links).",
+        "operationId": "records",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "Filter by record kind (e.g. `shortage_detected`).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "entityId",
+            "in": "query",
+            "description": "Records touching this node / edge id.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fromTick",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "toTick",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "minSeverity",
+            "in": "query",
+            "description": "Minimum severity: info | warning | critical.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SimulationRecord"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs/{id}/explain": {
+      "post": {
+        "tags": [
+          "runs"
+        ],
+        "summary": "AI analyst explanation of computed results (falls back to a causal trace without a model).",
+        "operationId": "explain",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExplainRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Explanation"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs/{id}/explore": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "summary": "Dependency explorer: a node's suppliers, customers, causal chain and related agent decisions.",
+        "operationId": "explore",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "entityId",
+            "in": "query",
+            "description": "Node id such as `DEU:automotive`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tick",
+            "in": "query",
+            "description": "Defaults to the last tick.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExploreResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs/{id}/metrics": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "summary": "Indicator time series and run summary.",
+        "operationId": "metrics",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetricsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs/{id}/replay": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "summary": "Whole run in one response: frames (lite by default), records and decisions.",
+        "operationId": "replay",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "detail",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/FrameDetail"
+            }
+          },
+          {
+            "name": "includeWorld",
+            "in": "query",
+            "description": "Include the static world graph in the response.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplayResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs/{id}/snapshots": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "summary": "Snapshot (frame) for one tick; full detail by default.",
+        "operationId": "snapshot",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tick",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "detail",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/FrameDetail"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Frame",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs/{id}/stream": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "summary": "Server-sent events: catch-up from storage, then live frames, records, decisions and `done`.",
+        "operationId": "stream",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "text/event-stream of StreamMessage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreamMessage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs/{id}/verify": {
+      "post": {
+        "tags": [
+          "runs"
+        ],
+        "summary": "Re-run from stored actions and check the result is bit-identical (no LLM calls).",
+        "operationId": "verify",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifyResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/scenarios": {
+      "get": {
+        "tags": [
+          "worlds"
+        ],
+        "summary": "Preset scenarios (pandemic, war, aviation). Events are editable before running.",
+        "operationId": "presets",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ScenarioPreset"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/worlds": {
+      "get": {
+        "tags": [
+          "worlds"
+        ],
+        "summary": "Available initial world models.",
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WorldSummary"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/worlds/{id}": {
+      "get": {
+        "tags": [
+          "worlds"
+        ],
+        "summary": "Full static world graph: countries (lat/lon), commodities, chokepoints, nodes, edges, agents.",
+        "operationId": "get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/World"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ActionOutcome": {
+        "type": "object",
+        "required": [
+          "action",
+          "accepted",
+          "recordId"
+        ],
+        "properties": {
+          "accepted": {
+            "type": "boolean"
+          },
+          "action": {
+            "$ref": "#/components/schemas/AgentAction"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recordId": {
+            "$ref": "#/components/schemas/String",
+            "description": "Record id of the `action_applied` / `action_rejected` entry."
+          }
+        }
+      },
+      "AgentAction": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Set the planned daily volume ordered over one inbound edge.",
+            "required": [
+              "edgeId",
+              "dailyQuantity",
+              "type"
+            ],
+            "properties": {
+              "dailyQuantity": {
+                "type": "number",
+                "format": "double"
+              },
+              "edgeId": {
+                "$ref": "#/components/schemas/String"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "adjust_order"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Move planned daily volume from one inbound edge to another for the same commodity.\nThe target may be a disabled candidate relation; it gets enabled.",
+            "required": [
+              "fromEdgeId",
+              "toEdgeId",
+              "dailyQuantity",
+              "type"
+            ],
+            "properties": {
+              "dailyQuantity": {
+                "type": "number",
+                "format": "double"
+              },
+              "fromEdgeId": {
+                "$ref": "#/components/schemas/String"
+              },
+              "toEdgeId": {
+                "$ref": "#/components/schemas/String"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "switch_supplier"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Change the safety stock target (days of input cover) of a controlled node.",
+            "required": [
+              "nodeId",
+              "days",
+              "type"
+            ],
+            "properties": {
+              "days": {
+                "type": "number",
+                "format": "double"
+              },
+              "nodeId": {
+                "$ref": "#/components/schemas/String"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "set_safety_stock"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Fix the daily production plan of a controlled producer; `null` returns to automatic planning.",
+            "required": [
+              "nodeId",
+              "type"
+            ],
+            "properties": {
+              "dailyQuantity": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "format": "double"
+              },
+              "nodeId": {
+                "$ref": "#/components/schemas/String"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "adjust_production_plan"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "hold"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "AgentDecision": {
+        "type": "object",
+        "description": "A validated decision as stored in the run.",
+        "required": [
+          "agentId",
+          "observedTick",
+          "effectiveTick",
+          "policy",
+          "rationale",
+          "outcomes",
+          "toolCalls",
+          "recordId"
+        ],
+        "properties": {
+          "agentId": {
+            "$ref": "#/components/schemas/String"
+          },
+          "effectiveTick": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "fallbackReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "latencyMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "observedTick": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "outcomes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActionOutcome"
+            }
+          },
+          "policy": {
+            "$ref": "#/components/schemas/DecisionPolicy"
+          },
+          "rationale": {
+            "type": "string"
+          },
+          "recordId": {
+            "$ref": "#/components/schemas/String"
+          },
+          "toolCalls": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "AgentKind": {
+        "type": "string",
+        "enum": [
+          "manufacturer",
+          "supplier",
+          "retailer",
+          "logistics"
+        ]
+      },
+      "AgentPolicyKind": {
+        "type": "string",
+        "enum": [
+          "none",
+          "rule_based",
+          "llm"
+        ]
+      },
+      "AgentSpec": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "controlledNodeIds",
+          "objectives",
+          "decisionIntervalTicks"
+        ],
+        "properties": {
+          "controlledNodeIds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/String"
+            }
+          },
+          "decisionIntervalTicks": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "id": {
+            "$ref": "#/components/schemas/String"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AgentKind"
+          },
+          "name": {
+            "type": "string"
+          },
+          "objectives": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "Chokepoint": {
+        "type": "object",
+        "description": "A maritime chokepoint that sea routes pass through. Useful for blockades and for drawing routes.",
+        "required": [
+          "id",
+          "name",
+          "lat",
+          "lon"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/String"
+          },
+          "lat": {
+            "type": "number",
+            "format": "double"
+          },
+          "lon": {
+            "type": "number",
+            "format": "double"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "Commodity": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "unit",
+          "baselinePrice"
+        ],
+        "properties": {
+          "baselinePrice": {
+            "type": "number",
+            "format": "double",
+            "description": "Reference price. Prices in frames are relative indices against this (1.0 = baseline)."
+          },
+          "id": {
+            "$ref": "#/components/schemas/String"
+          },
+          "name": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          }
+        }
+      },
+      "CommodityFrame": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "fulfillment": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Household fulfilment for this commodity."
+          },
+          "id": {
+            "$ref": "#/components/schemas/String"
+          },
+          "priceIndex": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Producer price index (1.0 = baseline)."
+          }
+        }
+      },
+      "ComparisonCreated": {
+        "type": "object",
+        "required": [
+          "comparisonId",
+          "runs",
+          "warnings"
+        ],
+        "properties": {
+          "comparisonId": {
+            "type": "string"
+          },
+          "runs": {
+            "type": "object",
+            "description": "Scenario -> run id.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ComparisonInfo": {
+        "type": "object",
+        "required": [
+          "id",
+          "worldId",
+          "createdAt",
+          "runs",
+          "series"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunInfo"
+            }
+          },
+          "series": {
+            "type": "object",
+            "description": "Aligned indicator series per scenario (one entry per tick)."
+          },
+          "worldId": {
+            "type": "string"
+          }
+        }
+      },
+      "ComparisonRequest": {
+        "type": "object",
+        "properties": {
+          "config": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SimConfig"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decisionIntervalDays": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorldEvent"
+            }
+          },
+          "horizonDays": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "includeLlm": {
+            "type": "boolean",
+            "description": "Include the `adaptive_llm` scenario (default true)."
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "presetId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "seed": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "worldId": {
+            "type": "string"
+          }
+        }
+      },
+      "Country": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "region",
+          "lat",
+          "lon",
+          "populationMillions",
+          "economicWeight",
+          "isAggregate"
+        ],
+        "properties": {
+          "economicWeight": {
+            "type": "number",
+            "format": "double",
+            "description": "Relative economic size used to scale final demand (synthetic)."
+          },
+          "id": {
+            "$ref": "#/components/schemas/String",
+            "description": "ISO 3166-1 alpha-3, or `ROW` for the aggregated rest of the world."
+          },
+          "isAggregate": {
+            "type": "boolean",
+            "description": "True for aggregate regions such as `ROW`."
+          },
+          "lat": {
+            "type": "number",
+            "format": "double"
+          },
+          "lon": {
+            "type": "number",
+            "format": "double"
+          },
+          "name": {
+            "type": "string"
+          },
+          "populationMillions": {
+            "type": "number",
+            "format": "double"
+          },
+          "region": {
+            "type": "string"
+          }
+        }
+      },
+      "CountryFrame": {
+        "type": "object",
+        "required": [
+          "id",
+          "status"
+        ],
+        "properties": {
+          "demandFulfillment": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "id": {
+            "$ref": "#/components/schemas/String"
+          },
+          "priceIndex": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "productionIndex": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "status": {
+            "$ref": "#/components/schemas/NodeStatus"
+          }
+        }
+      },
+      "DecisionPolicy": {
+        "type": "string",
+        "enum": [
+          "llm",
+          "rule_based",
+          "fallback_rule_based",
+          "replay"
+        ]
+      },
+      "Direction": {
+        "type": "string",
+        "enum": [
+          "exports",
+          "imports",
+          "both"
+        ]
+      },
+      "EconomicEffect": {
+        "type": "object",
+        "required": [
+          "targetType",
+          "targetIds",
+          "metric",
+          "multiplier"
+        ],
+        "properties": {
+          "filter": {
+            "$ref": "#/components/schemas/EffectFilter"
+          },
+          "metric": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "multiplier": {
+            "type": "number",
+            "format": "double"
+          },
+          "targetIds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/String"
+            }
+          },
+          "targetType": {
+            "$ref": "#/components/schemas/TargetType"
+          }
+        }
+      },
+      "EdgeDetail": {
+        "type": "object",
+        "required": [
+          "edge"
+        ],
+        "properties": {
+          "edge": {
+            "$ref": "#/components/schemas/TradeEdge"
+          },
+          "frame": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EdgeFrame"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "EdgeFrame": {
+        "type": "object",
+        "required": [
+          "id",
+          "enabled",
+          "targetFlow",
+          "ordered",
+          "flow",
+          "effectiveCapacity",
+          "inTransit",
+          "leadTimeDays",
+          "disrupted"
+        ],
+        "properties": {
+          "disrupted": {
+            "type": "boolean",
+            "description": "True when an active event changes this edge's capacity, lead time or cost."
+          },
+          "effectiveCapacity": {
+            "type": "number",
+            "format": "double"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "flow": {
+            "type": "number",
+            "format": "double",
+            "description": "Volume dispatched this tick."
+          },
+          "flowIndex": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "flow / baseline flow; `null` for relations with no baseline flow."
+          },
+          "id": {
+            "$ref": "#/components/schemas/String"
+          },
+          "inTransit": {
+            "type": "number",
+            "format": "double"
+          },
+          "leadTimeDays": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "ordered": {
+            "type": "number",
+            "format": "double"
+          },
+          "targetFlow": {
+            "type": "number",
+            "format": "double",
+            "description": "Planned daily volume (order split weight)."
+          }
+        }
+      },
+      "EffectFilter": {
+        "type": "object",
+        "description": "Optional narrowing of an effect. Empty lists mean \"no restriction\".",
+        "properties": {
+          "commodities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/String"
+            },
+            "description": "Only these commodities (output commodity for nodes, traded commodity for edges).",
+            "default": []
+          },
+          "countries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/String"
+            },
+            "description": "For trade metrics: only edges whose counterpart (or, for mode/chokepoint targets,\neither end) is in one of these countries.",
+            "default": []
+          },
+          "direction": {
+            "$ref": "#/components/schemas/Direction",
+            "description": "For country/sector targets with trade metrics: exports, imports or both.",
+            "default": "both"
+          },
+          "modes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TransportMode"
+            },
+            "description": "Only edges using these modes.",
+            "default": []
+          }
+        }
+      },
+      "EffectPreview": {
+        "type": "object",
+        "required": [
+          "index",
+          "metric",
+          "multiplier",
+          "affectedNodeIds",
+          "affectedEdgeIds"
+        ],
+        "properties": {
+          "affectedEdgeIds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/String"
+            }
+          },
+          "affectedNodeIds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/String"
+            }
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "metric": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "multiplier": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "ErrorBody": {
+        "type": "object",
+        "required": [
+          "error",
+          "details"
+        ],
+        "properties": {
+          "details": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "EventValidation": {
+        "type": "object",
+        "required": [
+          "valid",
+          "errors",
+          "warnings",
+          "effects",
+          "affectedCountryIds"
+        ],
+        "properties": {
+          "affectedCountryIds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/String"
+            }
+          },
+          "effects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EffectPreview"
+            }
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "valid": {
+            "type": "boolean"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ExplainRequest": {
+        "type": "object",
+        "required": [
+          "question"
+        ],
+        "properties": {
+          "entityId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Answer language, e.g. `cs` or `en` (default `en`)."
+          },
+          "question": {
+            "type": "string"
+          },
+          "tick": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "Explanation": {
+        "type": "object",
+        "required": [
+          "answer",
+          "keyFindings",
+          "caveats",
+          "source",
+          "invalidCitations"
+        ],
+        "properties": {
+          "answer": {
+            "type": "string"
+          },
+          "caveats": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "invalidCitations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Citations the model produced that do not exist in this run (removed from findings)."
+          },
+          "keyFindings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            }
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "description": "`llm` or `causal_trace` (deterministic fallback without a model)."
+          }
+        }
+      },
+      "ExploreResponse": {
+        "type": "object",
+        "required": [
+          "runId",
+          "tick",
+          "node",
+          "upstream",
+          "downstream",
+          "causalChain",
+          "decisions"
+        ],
+        "properties": {
+          "causalChain": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SimulationRecord"
+            },
+            "description": "Records about this node up to `tick` plus their causal ancestors."
+          },
+          "decisions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentDecision"
+            }
+          },
+          "downstream": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EdgeDetail"
+            },
+            "description": "Outbound relations (customers), largest planned flow first."
+          },
+          "frame": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NodeFrame"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "node": {
+            "$ref": "#/components/schemas/SectorNode"
+          },
+          "runId": {
+            "type": "string"
+          },
+          "tick": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "upstream": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EdgeDetail"
+            },
+            "description": "Inbound relations (suppliers), largest planned flow first."
+          }
+        }
+      },
+      "Finding": {
+        "type": "object",
+        "required": [
+          "text",
+          "recordIds",
+          "ticks",
+          "entityIds"
+        ],
+        "properties": {
+          "entityIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "recordIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "text": {
+            "type": "string"
+          },
+          "ticks": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        }
+      },
+      "Frame": {
+        "type": "object",
+        "required": [
+          "tick",
+          "date",
+          "indicators",
+          "countries",
+          "commodities",
+          "nodes",
+          "edges",
+          "activeEventIds",
+          "recordIds"
+        ],
+        "properties": {
+          "activeEventIds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/String"
+            }
+          },
+          "commodities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommodityFrame"
+            }
+          },
+          "countries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CountryFrame"
+            }
+          },
+          "date": {
+            "type": "string"
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EdgeFrame"
+            },
+            "description": "Enabled edges and edges with goods still in transit."
+          },
+          "indicators": {
+            "$ref": "#/components/schemas/Indicators"
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NodeFrame"
+            }
+          },
+          "recordIds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/String"
+            },
+            "description": "Records created during this tick."
+          },
+          "tick": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "HealthResponse": {
+        "type": "object",
+        "required": [
+          "status",
+          "engineVersion",
+          "datasetVersion",
+          "llmConfigured",
+          "model",
+          "agentModel"
+        ],
+        "properties": {
+          "agentModel": {
+            "type": "string"
+          },
+          "datasetVersion": {
+            "type": "string"
+          },
+          "engineVersion": {
+            "type": "string"
+          },
+          "llmConfigured": {
+            "type": "boolean"
+          },
+          "model": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "Indicators": {
+        "type": "object",
+        "required": [
+          "unmetDemand",
+          "cumulativeUnmetDemand"
+        ],
+        "properties": {
+          "cumulativeUnmetDemand": {
+            "type": "number",
+            "format": "double"
+          },
+          "demandFulfillment": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Fulfilled / requested household final demand (value-weighted)."
+          },
+          "inventoryCoverageDays": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Aggregate days of input cover held by producers."
+          },
+          "logisticsCostIndex": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "International transport cost / baseline transport cost."
+          },
+          "priceIndex": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Consumer price index across households (1.0 = baseline)."
+          },
+          "productionIndex": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Production / baseline production (value-weighted)."
+          },
+          "tradeVolumeIndex": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "International shipped volume / baseline international flow."
+          },
+          "unmetDemand": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "InterpretRequest": {
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "horizonDays": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "text": {
+            "type": "string"
+          },
+          "worldId": {
+            "type": "string"
+          }
+        }
+      },
+      "InterpretResult": {
+        "type": "object",
+        "required": [
+          "event",
+          "validation",
+          "clarifications",
+          "model",
+          "attempts"
+        ],
+        "properties": {
+          "attempts": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "clarifications": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Questions or ambiguities the model could not resolve from the text."
+          },
+          "event": {
+            "$ref": "#/components/schemas/WorldEvent"
+          },
+          "model": {
+            "type": "string"
+          },
+          "validation": {
+            "$ref": "#/components/schemas/EventValidation"
+          }
+        }
+      },
+      "Metric": {
+        "type": "string",
+        "enum": [
+          "production_capacity",
+          "demand",
+          "trade_capacity",
+          "lead_time",
+          "transport_cost"
+        ]
+      },
+      "MetricsResponse": {
+        "type": "object",
+        "required": [
+          "runId",
+          "series"
+        ],
+        "properties": {
+          "runId": {
+            "type": "string"
+          },
+          "series": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "One entry per tick: `{ tick, date, ...Indicators }`."
+          },
+          "summary": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RunSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "NodeFrame": {
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "production",
+          "effectiveCapacity",
+          "price",
+          "requested",
+          "dispatched",
+          "safetyStockDays",
+          "inventory",
+          "coverageDays"
+        ],
+        "properties": {
+          "consumerPrices": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number",
+              "format": "double"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "coverageDays": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number",
+              "format": "double"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "demandFulfilled": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number",
+              "format": "double"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "demandRequested": {
+            "type": "object",
+            "description": "Households only: requested and fulfilled final demand per commodity.",
+            "additionalProperties": {
+              "type": "number",
+              "format": "double"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "dispatched": {
+            "type": "number",
+            "format": "double"
+          },
+          "effectiveCapacity": {
+            "type": "number",
+            "format": "double"
+          },
+          "fulfillment": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Producers: dispatched / requested. Households: final demand fulfilment."
+          },
+          "id": {
+            "$ref": "#/components/schemas/String"
+          },
+          "inventory": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number",
+              "format": "double"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "limitedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What capped production: `capacity`, `input:<commodity>` or `null`."
+          },
+          "price": {
+            "type": "number",
+            "format": "double",
+            "description": "Output price index (producers); 1.0 = baseline."
+          },
+          "production": {
+            "type": "number",
+            "format": "double"
+          },
+          "productionIndex": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "requested": {
+            "type": "number",
+            "format": "double",
+            "description": "Orders received from buyers this tick."
+          },
+          "safetyStockDays": {
+            "type": "number",
+            "format": "double"
+          },
+          "status": {
+            "$ref": "#/components/schemas/NodeStatus"
+          }
+        }
+      },
+      "NodeStatus": {
+        "type": "string",
+        "enum": [
+          "ok",
+          "warning",
+          "critical"
+        ]
+      },
+      "OrchestratorConfig": {
+        "type": "object",
+        "properties": {
+          "cooldownDays": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Minimum days between event-driven (out-of-schedule) decisions of one agent.",
+            "default": 4,
+            "minimum": 0
+          },
+          "decisionIntervalDays": {
+            "type": "integer",
+            "format": "int32",
+            "default": 7,
+            "minimum": 0
+          },
+          "eventDriven": {
+            "type": "boolean",
+            "description": "Allow out-of-schedule decisions when an agent's nodes are in trouble.",
+            "default": true
+          }
+        }
+      },
+      "Provenance": {
+        "type": "string",
+        "enum": [
+          "hypothetical",
+          "historical",
+          "reported"
+        ]
+      },
+      "RecordKind": {
+        "type": "string",
+        "enum": [
+          "event_started",
+          "event_ended",
+          "agent_proposed",
+          "action_applied",
+          "action_rejected",
+          "agent_fallback",
+          "production_changed",
+          "shortage_detected",
+          "recovered",
+          "shipment_delayed"
+        ]
+      },
+      "ReplayResponse": {
+        "type": "object",
+        "required": [
+          "run",
+          "frames",
+          "records",
+          "decisions"
+        ],
+        "properties": {
+          "decisions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentDecision"
+            }
+          },
+          "frames": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Frames in tick order (tick 0 = initial state). Shape depends on `detail`."
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SimulationRecord"
+            }
+          },
+          "run": {
+            "$ref": "#/components/schemas/RunInfo"
+          },
+          "world": {
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        }
+      },
+      "RunCreated": {
+        "type": "object",
+        "required": [
+          "runId",
+          "status",
+          "streamUrl",
+          "replayUrl",
+          "warnings"
+        ],
+        "properties": {
+          "replayUrl": {
+            "type": "string"
+          },
+          "runId": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RunStatus"
+          },
+          "streamUrl": {
+            "type": "string"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "RunInfo": {
+        "type": "object",
+        "required": [
+          "id",
+          "worldId",
+          "scenario",
+          "agentPolicy",
+          "status",
+          "seed",
+          "horizonDays",
+          "engineVersion",
+          "datasetVersion",
+          "progressTick",
+          "events",
+          "createdAt"
+        ],
+        "properties": {
+          "agentPolicy": {
+            "$ref": "#/components/schemas/AgentPolicyKind"
+          },
+          "comparisonId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "datasetVersion": {
+            "type": "string"
+          },
+          "digest": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "SHA-256 of all frames; equal digests mean bit-identical runs."
+          },
+          "engineVersion": {
+            "type": "string"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorldEvent"
+            }
+          },
+          "finishedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "horizonDays": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "progressTick": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "replayOf": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scenario": {
+            "$ref": "#/components/schemas/ScenarioKind"
+          },
+          "seed": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "startedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/RunStatus"
+          },
+          "summary": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RunSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "worldId": {
+            "type": "string"
+          }
+        }
+      },
+      "RunRequest": {
+        "type": "object",
+        "required": [
+          "scenario"
+        ],
+        "properties": {
+          "config": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SimConfig",
+                "description": "Override engine coefficients (all fields optional)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decisionIntervalDays": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorldEvent"
+            },
+            "description": "Custom events (e.g. from `/api/events/interpret`). Ignored for `baseline`."
+          },
+          "horizonDays": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "orchestration": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OrchestratorConfig"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "presetId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Add the events of a preset scenario (see `/api/scenarios`)."
+          },
+          "replayOfRunId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Re-run another run's stored agent actions without calling any model."
+          },
+          "scenario": {
+            "$ref": "#/components/schemas/ScenarioKind"
+          },
+          "seed": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "worldId": {
+            "type": "string"
+          }
+        }
+      },
+      "RunStatus": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "running",
+          "completed",
+          "failed",
+          "cancelled"
+        ]
+      },
+      "RunSummary": {
+        "type": "object",
+        "required": [
+          "ticks",
+          "cumulativeUnmetDemand",
+          "recoveryThreshold",
+          "finalIndicators"
+        ],
+        "properties": {
+          "avgLogisticsCostIndex": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "cumulativeUnmetDemand": {
+            "type": "number",
+            "format": "double"
+          },
+          "finalIndicators": {
+            "$ref": "#/components/schemas/Indicators"
+          },
+          "firstImpactTick": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "First tick where demand fulfilment dropped below the recovery threshold.",
+            "minimum": 0
+          },
+          "maxPriceIndex": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "maxPriceIndexTick": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "minDemandFulfillment": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "minDemandFulfillmentTick": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "minProductionIndex": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "recoveryThreshold": {
+            "type": "number",
+            "format": "double"
+          },
+          "recoveryTick": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "First tick after the impact where fulfilment is back above the threshold for good.",
+            "minimum": 0
+          },
+          "recoveryTimeDays": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Days from first impact to recovery.",
+            "minimum": 0
+          },
+          "ticks": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "ScenarioKind": {
+        "type": "string",
+        "enum": [
+          "baseline",
+          "disrupted",
+          "adaptive_rules",
+          "adaptive_llm"
+        ]
+      },
+      "ScenarioPreset": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "summary",
+          "prompt",
+          "events"
+        ],
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorldEvent"
+            }
+          },
+          "id": {
+            "$ref": "#/components/schemas/String"
+          },
+          "prompt": {
+            "type": "string",
+            "description": "Suggested natural-language prompt that produces a similar event via the interpreter."
+          },
+          "summary": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "Sector": {
+        "type": "string",
+        "enum": [
+          "energy",
+          "metals",
+          "electronics",
+          "automotive",
+          "agrifood",
+          "consumer_goods",
+          "households"
+        ]
+      },
+      "SectorNode": {
+        "type": "object",
+        "required": [
+          "id",
+          "countryId",
+          "sector",
+          "baselineDailyOutput",
+          "maxDailyCapacity",
+          "inputRequirements",
+          "finalDemand",
+          "initialInventory",
+          "safetyStockDays"
+        ],
+        "properties": {
+          "baselineDailyOutput": {
+            "type": "number",
+            "format": "double"
+          },
+          "countryId": {
+            "$ref": "#/components/schemas/String"
+          },
+          "finalDemand": {
+            "type": "object",
+            "description": "Baseline daily final demand per commodity (households only).",
+            "additionalProperties": {
+              "type": "number",
+              "format": "double"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "id": {
+            "$ref": "#/components/schemas/String",
+            "description": "`COUNTRY:sector`, e.g. `TWN:electronics`."
+          },
+          "initialInventory": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number",
+              "format": "double"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "inputRequirements": {
+            "type": "object",
+            "description": "Units of input commodity required per unit of output (Leontief coefficients).",
+            "additionalProperties": {
+              "type": "number",
+              "format": "double"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "maxDailyCapacity": {
+            "type": "number",
+            "format": "double"
+          },
+          "outputCommodity": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/String"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "safetyStockDays": {
+            "type": "number",
+            "format": "double",
+            "description": "Target days of input cover the default ordering policy aims for."
+          },
+          "sector": {
+            "$ref": "#/components/schemas/Sector"
+          }
+        }
+      },
+      "Severity": {
+        "type": "string",
+        "enum": [
+          "info",
+          "warning",
+          "critical"
+        ]
+      },
+      "SimConfig": {
+        "type": "object",
+        "properties": {
+          "adjustmentDays": {
+            "type": "number",
+            "format": "double",
+            "description": "Days over which inventory gaps are closed by the ordering policy.",
+            "default": 4.0
+          },
+          "costPassThrough": {
+            "type": "number",
+            "format": "double",
+            "description": "Share of input cost changes passed on to output prices.",
+            "default": 0.6
+          },
+          "demandSmoothing": {
+            "type": "number",
+            "format": "double",
+            "description": "EWMA factor for producers' demand estimate.",
+            "default": 0.3
+          },
+          "horizonDays": {
+            "type": "integer",
+            "format": "int32",
+            "default": 90,
+            "minimum": 0
+          },
+          "leadTimeJitter": {
+            "type": "number",
+            "format": "double",
+            "description": "Random extra lead time as a fraction of the lead time (0 = fully deterministic lanes).",
+            "default": 0.0
+          },
+          "maxOrderMultiple": {
+            "type": "number",
+            "format": "double",
+            "description": "Orders are capped at this multiple of expected daily use.",
+            "default": 3.0
+          },
+          "maxPrice": {
+            "type": "number",
+            "format": "double",
+            "default": 5.0
+          },
+          "minPrice": {
+            "type": "number",
+            "format": "double",
+            "default": 0.5
+          },
+          "priceElasticity": {
+            "type": "number",
+            "format": "double",
+            "description": "Household price elasticity of demand (positive number).",
+            "default": 0.3
+          },
+          "priceSensitivity": {
+            "type": "number",
+            "format": "double",
+            "default": 1.5
+          },
+          "priceSmoothing": {
+            "type": "number",
+            "format": "double",
+            "default": 0.25
+          },
+          "seed": {
+            "type": "integer",
+            "format": "int64",
+            "default": 42,
+            "minimum": 0
+          }
+        }
+      },
+      "SimulationRecord": {
+        "type": "object",
+        "required": [
+          "id",
+          "sequence",
+          "tick",
+          "kind",
+          "severity",
+          "message",
+          "entityIds",
+          "causeIds",
+          "payload"
+        ],
+        "properties": {
+          "causeIds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/String"
+            },
+            "description": "Ids of records or world events that caused this record."
+          },
+          "entityIds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/String"
+            }
+          },
+          "id": {
+            "$ref": "#/components/schemas/String",
+            "description": "`r{sequence}`; referenced by `causeIds` of later records."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RecordKind"
+          },
+          "message": {
+            "type": "string",
+            "description": "Human-readable one-line summary (numbers come from the engine)."
+          },
+          "payload": {
+            "type": "object"
+          },
+          "sequence": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "severity": {
+            "$ref": "#/components/schemas/Severity"
+          },
+          "tick": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "StreamMessage": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "[status] run status change.",
+            "required": [
+              "status",
+              "progress_tick",
+              "type"
+            ],
+            "properties": {
+              "progress_tick": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "status": {
+                "$ref": "#/components/schemas/RunStatus"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "status"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "[frame] lite frame for one tick.",
+            "required": [
+              "frame",
+              "type"
+            ],
+            "properties": {
+              "frame": {
+                "type": "object"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "frame"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "[records] records created during a tick.",
+            "required": [
+              "records",
+              "type"
+            ],
+            "properties": {
+              "records": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SimulationRecord"
+                }
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "records"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "[decisions] validated agent decisions of a round.",
+            "required": [
+              "decisions",
+              "type"
+            ],
+            "properties": {
+              "decisions": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AgentDecision"
+                }
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "decisions"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "[done] final state.",
+            "required": [
+              "status",
+              "type"
+            ],
+            "properties": {
+              "digest": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "$ref": "#/components/schemas/RunStatus"
+              },
+              "summary": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/RunSummary"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "done"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "Messages sent over `/api/runs/{id}/stream` (SSE `event:` names in brackets)."
+      },
+      "String": {
+        "type": "string"
+      },
+      "TargetType": {
+        "type": "string",
+        "enum": [
+          "sector",
+          "trade_edge",
+          "country",
+          "transport_mode",
+          "chokepoint"
+        ]
+      },
+      "TradeEdge": {
+        "type": "object",
+        "required": [
+          "id",
+          "supplierId",
+          "buyerId",
+          "commodityId",
+          "mode",
+          "baselineDailyFlow",
+          "dailyCapacity",
+          "leadTimeDays",
+          "unitTransportCost",
+          "enabled",
+          "distanceKm",
+          "chokepoints"
+        ],
+        "properties": {
+          "baselineDailyFlow": {
+            "type": "number",
+            "format": "double"
+          },
+          "buyerId": {
+            "$ref": "#/components/schemas/String"
+          },
+          "chokepoints": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/String"
+            },
+            "description": "Chokepoints this sea route passes through, in travel order."
+          },
+          "commodityId": {
+            "$ref": "#/components/schemas/String"
+          },
+          "dailyCapacity": {
+            "type": "number",
+            "format": "double"
+          },
+          "distanceKm": {
+            "type": "number",
+            "format": "double"
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Active at the start. Disabled edges are candidate relations agents may switch to."
+          },
+          "id": {
+            "$ref": "#/components/schemas/String"
+          },
+          "leadTimeDays": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "mode": {
+            "$ref": "#/components/schemas/TransportMode"
+          },
+          "supplierId": {
+            "$ref": "#/components/schemas/String"
+          },
+          "unitTransportCost": {
+            "type": "number",
+            "format": "double",
+            "description": "Transport cost per unit, as a fraction of the commodity's reference price."
+          }
+        }
+      },
+      "TransportMode": {
+        "type": "string",
+        "enum": [
+          "domestic",
+          "road",
+          "rail",
+          "sea",
+          "air",
+          "pipeline"
+        ]
+      },
+      "ValidateEventRequest": {
+        "type": "object",
+        "required": [
+          "event"
+        ],
+        "properties": {
+          "event": {
+            "$ref": "#/components/schemas/WorldEvent"
+          },
+          "horizonDays": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "worldId": {
+            "type": "string"
+          }
+        }
+      },
+      "VerifyResponse": {
+        "type": "object",
+        "required": [
+          "runId",
+          "replayDigest",
+          "identical",
+          "ticks",
+          "llmCalls"
+        ],
+        "properties": {
+          "identical": {
+            "type": "boolean"
+          },
+          "llmCalls": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "originalDigest": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "replayDigest": {
+            "type": "string"
+          },
+          "runId": {
+            "type": "string"
+          },
+          "ticks": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "World": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "version",
+          "description",
+          "synthetic",
+          "startDate",
+          "countries",
+          "commodities",
+          "chokepoints",
+          "nodes",
+          "edges",
+          "agents",
+          "dataNotes"
+        ],
+        "properties": {
+          "agents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentSpec"
+            }
+          },
+          "chokepoints": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Chokepoint"
+            }
+          },
+          "commodities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Commodity"
+            }
+          },
+          "countries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Country"
+            }
+          },
+          "dataNotes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Provenance and method notes for every parameter family."
+          },
+          "description": {
+            "type": "string"
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TradeEdge"
+            },
+            "description": "Sorted by id."
+          },
+          "id": {
+            "$ref": "#/components/schemas/String"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SectorNode"
+            },
+            "description": "Sorted by id."
+          },
+          "startDate": {
+            "type": "string",
+            "description": "Calendar date of tick 0 (ISO 8601)."
+          },
+          "synthetic": {
+            "type": "boolean",
+            "description": "True when the data is synthetic and must not be mistaken for the real economy."
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
+      "WorldEvent": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "startTick",
+          "endTickExclusive",
+          "effects",
+          "provenance"
+        ],
+        "properties": {
+          "assumptions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Parameters not backed by input or data, shown to the user as simulation assumptions."
+          },
+          "description": {
+            "type": "string"
+          },
+          "effects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EconomicEffect"
+            }
+          },
+          "endTickExclusive": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "id": {
+            "$ref": "#/components/schemas/String"
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/Provenance"
+          },
+          "sourceUrls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "startTick": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "WorldSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "version",
+          "synthetic",
+          "description",
+          "countries",
+          "nodes",
+          "edges",
+          "agents"
+        ],
+        "properties": {
+          "agents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "countries": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "description": {
+            "type": "string"
+          },
+          "edges": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nodes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "synthetic": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "system"
+    },
+    {
+      "name": "worlds",
+      "description": "World models and preset scenarios"
+    },
+    {
+      "name": "events",
+      "description": "Event interpretation and validation"
+    },
+    {
+      "name": "runs",
+      "description": "Simulation runs"
+    },
+    {
+      "name": "comparisons",
+      "description": "Scenario comparison"
+    }
+  ]
+}

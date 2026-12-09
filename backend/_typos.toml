@@ -1,0 +1,17 @@
+[files]
+extend-exclude = ["target/", "../shared/", "Cargo.lock", "*.db"]
+
+[default]
+# Hex digests, UUIDs and base64-like blobs are not words.
+extend-ignore-re = ["[0-9a-f]{32,}", "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"]
+
+[default.extend-words]
+# Domain terms / identifiers.
+ROW = "ROW"
+ful = "ful" # abbreviation of "fulfilled" in engine code
+pn = "pn"   # price numerator in engine code
+# Czech words in docs/ that collide with English typo rules.
+dokument = "dokument"
+tak = "tak"
+styl = "styl"
+dne = "dne"

@@ -1,0 +1,36 @@
+# Hooks for prek (https://github.com/j178/prek), a fast pre-commit replacement.
+# Enable with: prek install && prek install --hook-type pre-push
+repos:
+  - repo: local
+    hooks:
+      - id: cargo-fmt
+        name: cargo fmt
+        entry: bash -c 'cd backend && cargo fmt --all -- --check'
+        language: system
+        files: ^backend/.*\.rs$
+        pass_filenames: false
+      - id: taplo
+        name: taplo check
+        entry: bash -c 'cd backend && taplo fmt --check'
+        language: system
+        files: ^backend/.*\.toml$
+        pass_filenames: false
+      - id: dprint
+        name: dprint check
+        entry: bash -c 'cd backend && dprint check'
+        language: system
+        files: ^backend/.*\.(json|md|ya?ml)$|^backend/Dockerfile$
+        pass_filenames: false
+      - id: typos
+        name: typos
+        entry: bash -c 'cd backend && typos'
+        language: system
+        files: ^backend/
+        pass_filenames: false
+      - id: clippy
+        name: cargo clippy
+        entry: bash -c 'cd backend && cargo clippy --workspace --all-targets -- -D warnings'
+        language: system
+        files: ^backend/.*\.(rs|toml)$
+        pass_filenames: false
+        stages: [pre-push]

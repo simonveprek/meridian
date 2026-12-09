@@ -1,0 +1,18 @@
+services:
+  cascade:
+    build: .
+    image: cascade-backend
+    ports:
+      - "8080:8080"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      HOST: 0.0.0.0
+      DATABASE_URL: sqlite:///data/cascade.db?mode=rwc
+    volumes:
+      - cascade-data:/data
+    restart: unless-stopped
+
+volumes:
+  cascade-data:

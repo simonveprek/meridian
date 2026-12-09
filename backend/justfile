@@ -1,0 +1,60 @@
+# CASCADE backend tasks. Run `just` to list recipes.
+
+set dotenv-load := true
+
+# List recipes
+default:
+    @just --list
+
+# Run the API server (reads .env)
+dev:
+    cargo run -p cascade-server
+
+# Format Rust, TOML and JSON/Markdown/YAML/Dockerfile
+fmt:
+    cargo fmt --all
+    taplo fmt
+    dprint fmt
+
+# Check formatting without changing files
+fmt-check:
+    cargo fmt --all -- --check
+    taplo fmt --check
+    dprint check
+
+# Clippy with warnings as errors
+lint:
+    cargo clippy --workspace --all-targets --all-features -- -D warnings
+
+# Tests via cargo-nextest (install: cargo binstall cargo-nextest); doc tests run separately
+test:
+    cargo nextest run --workspace --all-features
+    cargo test --workspace --doc
+
+# Licenses, advisories, bans, sources
+deny:
+    cargo deny check
+
+# Unused dependencies
+machete:
+    cargo machete
+
+# Spell check
+typos:
+    typos
+
+# Everything CI runs
+check: fmt-check lint test deny typos
+
+# Regenerate the frontend contract: TypeScript types (ts-rs exports during tests), OpenAPI and mock replay
+contract:
+    cargo test --workspace export_bindings
+    cargo run -p cascade-server -- export-contract ../shared
+
+# Build the Docker image
+docker-build:
+    docker build -t cascade-backend .
+
+# Run with docker compose (SQLite persisted in a volume)
+docker-up:
+    docker compose up --build
