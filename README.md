@@ -22,6 +22,7 @@
   <a href="#how-it-works">How it works</a> ·
   <a href="#guided-playback">Guided playback</a> ·
   <a href="#dig-into-a-result">Analytics</a> ·
+  <a href="#whitepaper">Whitepaper</a> ·
   <a href="#run-it">Run it</a> ·
   <a href="backend/README.md">Backend (CASCADE)</a>
 </p>
@@ -112,6 +113,193 @@ each agent proposed and what the engine accepted.
 <br>
 <img src="docs/media/method.png" alt="The method page: a working paper describing the model" width="100%">
 </details>
+
+## Whitepaper
+
+A short version of the model. The full text, with interactive figures, is the **Method** page in
+the app; the code is [`backend/crates/engine/src/sim.rs`](backend/crates/engine/src/sim.rs).
+
+### 1. The world is a calibrated input–output graph
+
+Nodes are producing sectors $i$ (e.g. `TWN:electronics`) and households $h$ of 14 economies; edges
+$e$ carry one good from one supplier to one buyer over one transport mode. Producer $i$ needs
+$a_{ij}$ units of good $j$ per unit of output (fixed-proportions, Leontief technology). Baseline
+output is the solution of the Leontief system, so every producer makes exactly what its customers
+order:
+
+```math
+x = A\,x + f \quad\Longrightarrow\quad x = (I - A)^{-1} f
+```
+
+Inventories start at their safety-stock targets $\sigma_i$ (days of use) and every lane starts with
+$\ell_e$ days of shipments already in transit.
+
+### 2. Events are clamped multipliers
+
+Every active effect multiplies one metric (capacity, demand, trade capacity, lead time, transport
+cost) on the nodes or lanes it selects. Concurrent shocks multiply, and the product is clamped:
+
+```math
+\begin{gathered}
+m_x(t) = \operatorname{clamp}\Bigl(\prod_{k \,\in\, \text{active}(t)} m_{k,x},\ m^{\min},\ m^{\max}\Bigr) \\
+\ell^{\text{eff}}_e = \max\bigl(1,\ \operatorname{round}(\ell_e\, m^{\text{lead}}_e)\bigr)
+\end{gathered}
+```
+
+Ranges: $[0, 3]$ for capacity, demand and trade capacity, $[0.5, 10]$ for lead time, $[0.5, 20]$ for
+transport cost.
+
+### 3. One day is eight steps in a fixed order
+
+1. **Events** set the day's multipliers.
+2. **Arrivals:** shipments whose lead time has elapsed land in the buyer's stock.
+3. **Agent actions** validated the day before take effect.
+4. **Production**, 5. **household demand**, 6. **orders and dispatch**, 7. **prices**, as below.
+8. **Status and causes:** nodes that change status emit a record naming its causes, and the
+   invariants are checked (no negative or non-finite stock, output within capacity, dispatch within
+   orders).
+
+**Production** is the smallest of capacity, plan and what the scarcest input allows. The plan meets
+smoothed demand $\hat d_i$ and rebuilds an output buffer of $B = 3$ days over $\tau = 4$ days:
+
+```math
+y_i = \min\Bigl\{\ \kappa_i\, m^{\text{cap}}_i,\ \ \hat d_i + \frac{B\,\hat d_i - O_i}{\tau},\ \ \min_j \frac{I_{ij}}{a_{ij}}\ \Bigr\}
+```
+
+The binding term is recorded as `limitedBy` (`capacity` or `input:<good>`); that is the "limited by"
+in the log.
+
+**Household demand** reacts to the consumer price with elasticity $0.3$; whatever is not on the shelf
+is lost and added to unmet demand:
+
+```math
+c_{hj} = \min\bigl\{\ D_{hj}\, m^{\text{dem}}_h\, p_{hj}^{-0.3},\ \ I_{hj}\ \bigr\}
+```
+
+**Orders** follow Sterman's anchoring-and-adjustment rule with the supply line counted. With daily use
+$u_{ij}$, planned lane shares $s_e$, stock $I_{ij}$ and goods in transit $T_{ij}$:
+
+```math
+\begin{gathered}
+q_{ij} = \operatorname{clamp}\Bigl(u_{ij} + \frac{\sigma_i\, u_{ij} + \sum_e s_e\, u_{ij}\,(\ell^{\text{eff}}_e - 1) - (I_{ij} + T_{ij})}{\tau},\ \ 0,\ \ 3\,u_{ij}\Bigr) \\
+q_e = \min\bigl(s_e\, q_{ij},\ K_e\, m^{\text{cap}}_e\bigr)
+\end{gathered}
+```
+
+**Dispatch** rations proportionally when a supplier holds less than it is asked for. Shipments land
+after $\ell^{\text{eff}}_e$ days and nothing is lost in transit. Each supplier's demand estimate is
+an exponential moving average of what it was asked for:
+
+```math
+\begin{gathered}
+r_s = \min\Bigl(1,\ \frac{O_s}{\sum_{e \in \text{out}(s)} q_e}\Bigr),
+\qquad
+\text{ship}_e = r_s\, q_e \ \text{ arriving at } t + \ell^{\text{eff}}_e \\
+\hat d_s \leftarrow \hat d_s + 0.3\,\Bigl(\sum_{e \in \text{out}(s)} q_e - \hat d_s\Bigr)
+\end{gathered}
+```
+
+**Prices** are indices, $1$ at baseline. A producer's target rises with the share of orders it could
+not fill and with $60\%$ of the rise in its delivered input costs (supplier price plus transport,
+weighted by flow); the price moves a quarter of the way there each day and stays within
+$[0.5, 5]$:
+
+```math
+\begin{gathered}
+p^{*}_i = \bigl(1 + 1.5\,\text{shortage}_i\bigr)\Bigl(1 + 0.6\,\min\bigl(1, \textstyle\sum_j a_{ij}\bigr)\,\bigl(\bar p^{\,\text{in}}_i - 1\bigr)\Bigr) \\
+p_i \leftarrow \operatorname{clamp}\bigl(p_i + 0.25\,(p^{*}_i - p_i),\ 0.5,\ 5\bigr)
+\end{gathered}
+```
+
+### 4. Why the baseline is flat
+
+With no event, stock sits at target and the pipeline holds exactly the expected
+$\ell^{\text{eff}}_e - 1$ days of flow, so the correction term vanishes and every order equals use:
+
+```math
+\begin{gathered}
+I_{ij} = \sigma_i\, u_{ij},\qquad T_{ij} = \sum_e s_e\, u_{ij}\,(\ell^{\text{eff}}_e - 1) \\
+\Longrightarrow\quad q_{ij} = u_{ij},\qquad y_i = \hat d_i = x_i
+\end{gathered}
+```
+
+Every indicator stays at $1.0$ for all 90 days (an acceptance test checks this to $10^{-6}$), so any
+deviation in a scenario is caused by its events.
+
+### 5. Determinism and replay
+
+A run is a pure function of the world $W$, the events $E$, the seed and the engine version. The state
+evolves by one fixed transition, and agents only ever contribute validated actions $A_t$ that take
+effect the next day:
+
+```math
+\begin{gathered}
+S_{t+1} = F\bigl(S_t,\ E_t,\ A_t\bigr) \\
+H = \operatorname{SHA\text{-}256}\bigl(\text{frame}_0 \,\|\, \text{frame}_1 \,\|\, \cdots \,\|\, \text{frame}_T\bigr)
+\end{gathered}
+```
+
+The engine has no clock, no IO and no unordered iteration (`BTreeMap`, sorted ids). The only
+randomness is optional lead-time jitter from a built-in SplitMix64 generator, so the random stream
+cannot change with a dependency upgrade. Language-model output is contained the same way: what is
+stored and replayed is the validated proposal, never the text. `POST /api/runs/{id}/verify` re-runs
+the simulation from the stored proposals, without calling any model, and compares digests:
+
+```math
+H_{\text{replay}} = H_{\text{original}} \iff \text{the run is reproduced bit for bit}
+```
+
+### 6. Reading the three runs
+
+Every indicator is a ratio against baseline, for example household demand met, industrial output
+and cross-border trade volume ($f_e$ is a lane's baseline flow):
+
+```math
+\text{DF}(t) = \frac{\sum_{h,j} c_{hj}(t)}{\sum_{h,j} D_{hj}\, m^{\text{dem}}_h\, p_{hj}^{-0.3}},
+\quad
+\text{PI}(t) = \frac{\sum_i y_i(t)}{\sum_i x_i},
+\quad
+\text{TV}(t) = \frac{\sum_{e \notin \text{domestic}} \text{ship}_e(t)}{\sum_{e \notin \text{domestic}} f_e}
+```
+
+The same world is run without the shock, with it, and with agents adapting, so each effect is a
+difference of two runs:
+
+```math
+\text{damage} = \text{disrupted} - \text{baseline},
+\qquad
+\text{value of adaptation} = \text{adaptive} - \text{disrupted}
+```
+
+The second can be negative: agents competing for the same scarce supplier can make things worse,
+and the engine shows it. The globe's country shading is the only number computed by the app rather
+than the engine:
+
+```math
+S_c = \max\bigl\{\ 1 - \text{DF}_c,\ \ 0.7\,(1 - \text{PI}_c)\ \bigr\}
+```
+
+<details>
+<summary><b>Constants (engine defaults)</b></summary>
+
+| Symbol      | Meaning                                    | Value      |
+| ----------- | ------------------------------------------ | ---------- |
+| $B$         | output buffer, days of demand              | 3          |
+| $\tau$      | adjustment time for stock and buffer gaps  | 4 days     |
+| —           | order cap, multiple of daily use           | 3          |
+| —           | demand smoothing (EMA weight)              | 0.3        |
+| —           | price sensitivity to shortage              | 1.5        |
+| —           | cost pass-through                          | 0.6        |
+| —           | price smoothing                            | 0.25       |
+| —           | household price elasticity                 | 0.3        |
+| —           | price index range                          | 0.5–5      |
+| $\sigma_i$  | safety stock: households 7, automotive 6, consumer goods 8, electronics 10, others 12 | days |
+| —           | agent decision interval / trouble cooldown | 7 / 4 days |
+
+</details>
+
+References: Leontief (1936), Sterman (1989), Hallegatte (2008), Acemoglu et al. (2012), Inoue & Todo
+(2019); the full list is on the Method page.
 
 ## Run it
 
