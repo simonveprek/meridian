@@ -8,6 +8,7 @@ import { SECTORS, SECTOR_LABEL } from '../sim/types';
 import type { MetricKey, Run, World, WorldEvent } from '../sim/types';
 import type { Beat, Story } from '../story';
 import type { Globe } from '../globe/Globe';
+import type { DeliveryEstimate } from '../estimate';
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 const date = (t: number) => tickDate(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
@@ -105,8 +106,8 @@ function local(world: World, run: Run, ref: Run, tick: number, countryId: string
   return { demand: hh ? run.nodeRatio[tick * N + hh.idx] : null, output, hit, lane };
 }
 
-export function Cinema({ on, beat, story, writing, world, run, base, events, tick, globe, onExit }: {
-  globe: Globe | null; on: boolean; beat: Beat | null; story: Story; writing: boolean; world: World; run: Run; base: Run; events: WorldEvent[]; tick: number; onExit: () => void;
+export function Cinema({ on, beat, story, writing, world, run, base, events, tick, globe, estimate, onExit }: {
+  globe: Globe | null; estimate: DeliveryEstimate | null; on: boolean; beat: Beat | null; story: Story; writing: boolean; world: World; run: Run; base: Run; events: WorldEvent[]; tick: number; onExit: () => void;
 }) {
   const t = Math.min(run.horizon, tick);
   const N = run.nNodes, C = run.nCountries;
@@ -193,6 +194,12 @@ export function Cinema({ on, beat, story, writing, world, run, base, events, tic
                     </motion.div>
                   ))}
                 </div>
+                {estimate && (
+                  <motion.p className="cine-estimate" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, delay: 1.5, ease: EASE }}>
+                    Your {estimate.item} from {estimate.from} to {estimate.to}{estimate.assumedTo ? ' (assumed)' : ''}: about <b>{estimate.days} days</b>, normally {estimate.normalDays}
+                    {estimate.why.length ? `, because ${estimate.why.join(' and ')}` : ', so no real delay'}. <small>A rough estimate from one {estimate.mode} lane, not a forecast.</small>
+                  </motion.p>
+                )}
                 <button className="cine-done" onClick={onExit}>Explore the result</button>
               </motion.div>
             )}

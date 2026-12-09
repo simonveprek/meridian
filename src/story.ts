@@ -44,7 +44,7 @@ function place(world: World, entityId: string | undefined): { lonLat: LonLat | n
  * Where an event is centred: the country that the largest share of each effect lands on.
  * A narrow effect (China's exports) outweighs a blanket one (every country's output).
  */
-function epicentre(world: World, events: WorldEvent[]): string | undefined {
+export function epicentre(world: World, events: WorldEvent[]): string | undefined {
   const score = new Map<string, number>();
   for (const fx of events.flatMap((e) => e.effects)) {
     const hit = new Map<string, number>();

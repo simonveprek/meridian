@@ -14,6 +14,8 @@ import { SECTOR_LABEL } from '../sim/types';
 import type { Country, Id, LonLat, Run, SectorId, World, WorldEvent } from '../sim/types';
 import { buildPath, densify, ll2v, samplePath, slerp, v2ll } from './geo';
 import type { Path3 } from './geo';
+import { WarLayer } from './war';
+import type { Theatre } from './war';
 
 export interface Selection { key: number; name: string; modelId: Id | null; num: string | null }
 export interface Layers { links: boolean; shipments: boolean; flights: boolean; labels: boolean; conflicts: boolean }
@@ -70,6 +72,10 @@ export class Globe {
 
   private shipPts!: THREE.Points;
   private shipCap = 9000;
+  /** 1 where a lane is under an event or carrying well below its normal volume. */
+  private edgeHit: Uint8Array;
+  private war!: WarLayer;
+  private warOn = true;
   private linkGain = 1;
   private minorFlow = 0;
   private nodePts!: THREE.Points;
@@ -110,6 +116,8 @@ export class Globe {
   /** Guided playback: after each move the camera keeps drifting sideways and easing in, down to this altitude. */
   private drift = false;
   private driftFloor = 0;
+  /** Opening screen: the spin-up that carries the still globe into the app. */
+  private spin: { t0: number; dur: number; alt0: number } | null = null;
   private pinned: { el: HTMLElement; p: THREE.Vector3 } | null = null;
   private fly: { from: THREE.Vector3; to: THREE.Vector3; alt0: number; alt1: number; t0: number; dur: number; hump: number } | null = null;
   private pointer = { x: 0, y: 0, downX: 0, downY: 0, down: false, inside: false, dirty: false };
@@ -139,6 +147,7 @@ export class Globe {
 
     world.countries.forEach((c, i) => this.countryIdx.set(c.id, i));
     this.edgeVis = new Float32Array(world.edges.length).fill(1);
+    this.edgeHit = new Uint8Array(world.edges.length);
     this.nodeSpans = world.nodes.map(() => []);
     this.edgeSpans = world.edges.map(() => []);
 
@@ -151,6 +160,7 @@ export class Globe {
     this.buildShipments();
     this.buildFlights();
     this.buildLabels();
+    this.war = new WarLayer(this.scene, this.host, this.isLand);
 
     this.tip = document.createElement('div');
     this.tip.className = 'g-tip';
@@ -315,15 +325,57 @@ export class Globe {
     if (f && flyTo) this.flyTo(f.center, THREE.MathUtils.clamp(f.size * 3.1, 0.14, 1.9));
   }
 
+  /**
+   * Guided playback: put one country in the spotlight without opening its panel. Its outline, its
+   * sites and their labels and every lane that feeds or leaves it come forward; the rest steps back.
+   * Returns the altitude that frames the country with room for its lanes.
+   */
+  spotlight(modelId: Id | null): number {
+    const f = modelId ? this.featByModel.get(modelId) ?? null : null;
+    this.selected = f;
+    this.setOutline(this.outline, f);
+    this.tickInt = -1;
+    return f ? THREE.MathUtils.clamp(f.size * 2.6, 0.62, 1.12) : 0.75;
+  }
+
   selectionFor(modelId: Id): Selection | null {
     const f = this.featByModel.get(modelId);
     return f ? { key: f.key, name: f.name, modelId, num: f.geo.id !== undefined ? String(f.geo.id) : null } : null;
+  }
+
+  /** Opening screen: a still, bare globe, slightly closer than the working view. */
+  setIntro(on: boolean) {
+    this.nodePts.visible = !on;
+    if (on) { this.controls.autoRotate = false; this.controls.enabled = false; this.targetAlt = 2.5; }
+  }
+
+  /** Spin the globe up, fast, then let it settle into its usual slow turn while the camera pulls back. */
+  spinUp(dur = 2800) {
+    this.spin = { t0: performance.now(), dur, alt0: this.targetAlt };
+    this.controls.autoRotate = true;
   }
 
   /** Keep an overlay element on a place as the camera moves (guided playback's location pulse). */
   pin(el: HTMLElement | null, at: LonLat | null) {
     this.pinned = el && at ? { el, p: ll2v(at[0], at[1]) } : null;
   }
+
+  /** Warships, fighter jets and strikes over each theatre of war. */
+  setTheatres(list: Theatre[]) { this.war.set(list); }
+
+  /** True when a point is on land. Slow (point-in-polygon on coastlines), so only for one-off placement. */
+  private isLand = (at: LonLat): boolean => {
+    for (const f of this.feats) {
+      const [[w, s], [e, n]] = f.bounds;
+      if (at[1] < s || at[1] > n) continue;
+      if (w <= e ? at[0] < w || at[0] > e : at[0] < w && at[0] > e) continue;
+      if (geoContains(f.geo, at)) return true;
+    }
+    return false;
+  };
+
+  /** Camera height above the surface, in globe radii. */
+  altitude() { return this.camera.position.length() - 1; }
 
   /** Slow sideways drift and push-in between camera moves, for guided playback. */
   setDrift(on: boolean) {
@@ -822,11 +874,16 @@ export class Globe {
       this.edgeVis[e.idx] = vis;
       const mag = Math.sqrt(flow / this.maxFlow);
       let b = flow > 1e-6 ? (0.1 + 0.5 * mag) * (touches || this.commodity ? 1 : this.linkGain) : 0;
-      if (e.baseFlow > 0) b *= 0.25 + 0.75 * Math.min(1, flow / e.baseFlow) ** 2; // a starved lane goes dark
+      if (e.baseFlow > 0) b *= 0.25 + 0.75 * Math.min(1, flow / e.baseFlow) ** 2; // a starved lane dims
       if (touches) b = Math.min(1, b * 1.9 + 0.08);
       if (this.commodity && vis > 0) b = Math.min(1, b * 1.5 + 0.04);
+      // A lane under an event, or carrying well under its normal volume, turns red and stays lit.
+      const hit = e.baseFlow > 0 && (this.active(this.edgeSpans[e.idx], t) || flow < e.baseFlow * 0.75);
+      this.edgeHit[e.idx] = hit ? 1 : 0;
+      if (hit) b = Math.max(b, touches ? 0.62 : 0.4);
       b = Math.pow(b, 1.9) * vis; // perceptual ramp: colours are linear, keep thin lanes faint
-      for (let s = this.segStart[e.idx] * 6, end = this.segStart[e.idx + 1] * 6; s < end; s++) buf[s] = b;
+      const g2 = hit ? b * 0.2 : b, b2 = hit ? b * 0.16 : b;
+      for (let s = this.segStart[e.idx] * 6, end = this.segStart[e.idx + 1] * 6; s < end; s += 3) { buf[s] = b; buf[s + 1] = g2; buf[s + 2] = b2; }
     }
     start.data.needsUpdate = true;
   }
@@ -850,7 +907,8 @@ export class Globe {
       const e = edge[i];
       const vis = this.edgeVis[e];
       if (vis < 0.5) continue;
-      samplePath(this.paths[e], (t - dispatch[i]) / (arrival[i] - dispatch[i]), v);
+      const u = (t - dispatch[i]) / (arrival[i] - dispatch[i]);
+      samplePath(this.paths[e], u, v);
       p[k * 3] = v.x; p[k * 3 + 1] = v.y; p[k * 3 + 2] = v.z;
       const m = Math.sqrt(qty[i] / this.maxFlow);
       size.setX(k, 2.2 + 4.2 * m);
@@ -922,6 +980,14 @@ export class Globe {
         if (this.drift) { this.controls.autoRotate = true; this.driftFloor = f.alt1 * 0.86; }
       }
     } else {
+      if (this.spin) {
+        const u = Math.min(1, (now - this.spin.t0) / this.spin.dur);
+        // Slow start, a fast middle a little past halfway, a long settle.
+        this.controls.autoRotateSpeed = 0.35 + 58 * Math.sin(Math.PI * u ** 1.35) ** 2;
+        const e = u < 0.5 ? 4 * u * u * u : 1 - (-2 * u + 2) ** 3 / 2;
+        this.targetAlt = this.spin.alt0 + (3.3 - this.spin.alt0) * e;
+        if (u >= 1) { this.spin = null; this.controls.autoRotateSpeed = 0.35; this.controls.enabled = true; }
+      }
       this.controls.update();
       if (this.drift && this.targetAlt > this.driftFloor) this.targetAlt = Math.max(this.driftFloor, this.targetAlt * 0.9994);
       const cur = this.camera.position.length() - 1;
@@ -952,6 +1018,7 @@ export class Globe {
     if (this.zoneMat) this.zoneMat.uniforms.uTime.value = time;
     this.updateShipments();
     this.updateFlights(time, alt);
+    this.war.update(time, this.tick, alt, this.camera, this.size.x, this.size.y, this.dpr);
     this.updateLabels(alt);
     this.updateMarkers();
     if (this.pointer.dirty) { this.pointer.dirty = false; this.pick(); }

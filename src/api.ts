@@ -107,6 +107,7 @@ export async function interpretEvent(text: string, currentTick: number): Promise
       if (!r.validation.valid) return { event: null, note: `The interpreter's event was rejected by the engine: ${r.validation.errors.join(' ')}` };
       const event = fromWireEvent(world, chokepoints, r.event, r.validation);
       event.assumptions = [...event.assumptions, ...r.clarifications.map((c) => `Unclear from the text: ${c}`), ...r.validation.warnings, `Interpreted by ${r.model}, validated by the engine.`];
+      event.sourceText = text.trim();
       return { event, note: text.trim() };
     } catch (err) {
       why = `the LLM interpreter failed (${err instanceof Error ? err.message : String(err)})`;
@@ -118,6 +119,7 @@ export async function interpretEvent(text: string, currentTick: number): Promise
     const { event, validation } = await adopt(toWireEvent(local.event));
     if (!validation.valid) return { event: null, note: `The engine rejected this event: ${validation.errors.join(' ')}` };
     event.assumptions = [...event.assumptions, ...validation.warnings];
+    event.sourceText = text.trim();
     return { event, note: local.note };
   } catch (err) {
     return { event: null, note: `Could not validate the event: ${err instanceof Error ? err.message : String(err)}` };

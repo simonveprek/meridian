@@ -5,6 +5,10 @@ import type { Conflict, ConflictKind } from './data/conflicts';
 import { Analytics } from './pages/Analytics';
 import { Conflicts } from './ui/Conflicts';
 import { createRuns, engine, narrate, world } from './api';
+import { Opening } from './ui/Opening';
+import { countriesIn, deliveryEstimate } from './estimate';
+import { epicentre } from './story';
+import type { Theatre } from './globe/war';
 import { NARRATION_PROMPT, engineStory, llmStory } from './story';
 import type { Beat, Story } from './story';
 import { Cinema } from './ui/Cinema';
@@ -30,6 +34,13 @@ const PAGES: { id: Page; label: string }[] = [
 const readPage = (): Page => { const h = window.location.hash.replace(/^#\/?/, ''); return h === 'analytics' || h === 'method' ? h : 'globe'; };
 
 const DAYS_PER_SECOND = 2.2;
+
+// An event reads as a war when its wording says so. Labour strikes and trade wars are not wars.
+const WAR = /\b(war|invasion|invades?|invaded|blockades?|armed conflict|military|naval|missiles?|air ?strikes?|bomb(s|ing|ed)?|attacks?|fighting|troops|army|navy|shelling)\b/i;
+const NOT_WAR = /\b(trade war|price war|tariff war)\b/i;
+const CHOKEPOINT_AT: Record<string, [number, number]> = {
+  bab_el_mandeb: [43.3, 12.6], bosporus: [29, 41.1], gibraltar: [-5.6, 35.95], hormuz: [56.3, 26.6], malacca: [101, 2.5], panama: [-79.7, 9.1], suez: [32.3, 30.6],
+};
 const CINEMA_SPEED = 2.4;
 const THEME = {
   accent: '#ffffff',
@@ -46,6 +57,8 @@ export function App({ initial }: { initial: RunSet }) {
   const [view, setView] = useState<ScenarioKind>('adaptive');
   const [tick, setTickState] = useState(0);
   const [playing, setPlaying] = useState(true);
+  // The opening screen: a still globe and the title, until the visitor clicks in.
+  const [intro, setIntro] = useState<'idle' | 'spinning' | 'done'>(() => (readPage() === 'globe' ? 'idle' : 'done'));
   const [selection, setSelection] = useState<Selection | null>(null);
   const [layers, setLayers] = useState<Layers>({ links: true, shipments: true, flights: true, labels: true, conflicts: true });
   const [commodity, setCommodity] = useState<SectorId | null>(null);
@@ -61,7 +74,7 @@ export function App({ initial }: { initial: RunSet }) {
   const [beat, setBeat] = useState<Beat | null>(null);
   const [narration, setNarration] = useState<{ set: RunSet; story: Story } | null>(null);
   const [writing, setWriting] = useState(false);
-  const director = useRef({ next: 0, holdUntil: 0, holding: null as Beat | null });
+  const director = useRef({ next: 0, holdUntil: 0, holding: null as Beat | null, country: null as string | null });
   const shown = runSet.events;
   const quiet = shown.length === 0;
   const run = runSet.runs[quiet ? 'baseline' : view];
@@ -88,7 +101,39 @@ export function App({ initial }: { initial: RunSet }) {
   }, [globe]);
 
   useEffect(() => { globe?.setRun(run, shown); globe?.setTick(clock.current); }, [globe, run, shown]);
-  useEffect(() => { globe?.setLayers(layers); }, [globe, layers]);
+  // Warships, jets and missiles appear only for a war the user is simulating.
+  const theatres = useMemo<Theatre[]>(() => {
+    if (intro !== 'done' || view === 'baseline') return [];
+    return runSet.events.flatMap((ev) => {
+      const words = `${ev.sourceText ?? ''} ${ev.title} ${ev.description ?? ''}`;
+      if (!WAR.test(words) || NOT_WAR.test(words)) return [];
+      const low = words.toLowerCase();
+      const named = countriesIn(world, low);
+      // "X attacks Y" names the attacker first; "Y is invaded by X" names it after "by".
+      const attacker = (named.find((x) => /\bby\s+(the\s+)?$/.test(low.slice(0, x.at))) ?? (named.length > 1 ? named[0] : undefined))?.c;
+      const strait = ev.effects.find((f) => f.targetType === 'chokepoint')?.targetIds.find((id) => CHOKEPOINT_AT[id]);
+      const target = attacker ? named.find((x) => x.c.id !== attacker.id)?.c : world.countryById.get(epicentre(world, [ev]) ?? '');
+      const at = strait ? CHOKEPOINT_AT[strait] : target?.coordinates;
+      return at ? [{ id: ev.id, lonLat: at, attacker: attacker?.coordinates, label: ev.title, radiusKm: strait ? 260 : 380, ships: 5, jets: 6, strikes: 9, from: ev.startTick, to: ev.endTickExclusive }] : [];
+    });
+  }, [intro, runSet.events, view]);
+  useEffect(() => { globe?.setTheatres(theatres); }, [globe, theatres]);
+
+  const estimate = useMemo(() => (runSet.events.length ? deliveryEstimate(world, runSet, runSet.events) : null), [runSet]);
+  const estimateText = estimate
+    ? `Your ${estimate.item} from ${estimate.from} to ${estimate.to}${estimate.assumedTo ? ' (assumed)' : ''}: about ${estimate.days} days, normally ${estimate.normalDays}. A rough estimate.`
+    : null;
+
+  const still = intro === 'idle';
+  useEffect(() => { globe?.setLayers(intro === 'done' ? (cinema ? { ...layers, links: true, shipments: true, labels: true } : layers) : { links: false, shipments: false, flights: false, labels: false, conflicts: false }); }, [globe, layers, intro, cinema]);
+  useEffect(() => { globe?.setIntro(still); }, [globe, still]);
+  const enter = () => {
+    if (intro !== 'idle' || !globe) return;
+    setIntro('spinning');
+    globe.spinUp();
+    // The world's lanes and the interface arrive as the spin settles.
+    window.setTimeout(() => setIntro('done'), 1900);
+  };
   useEffect(() => { globe?.setCommodity(commodity); }, [globe, commodity]);
 
   useEffect(() => {
@@ -111,7 +156,7 @@ export function App({ initial }: { initial: RunSet }) {
   }, [globe, kinds, conflict]);
 
   useEffect(() => {
-    if (!playing || !globe || page !== 'globe') return;
+    if (!playing || !globe || page !== 'globe' || intro !== 'done') return;
     let raf = 0;
     let last = performance.now();
     const step = (now: number) => {
@@ -126,7 +171,14 @@ export function App({ initial }: { initial: RunSet }) {
           rate *= CINEMA_SPEED; // between turning points the days run fast
           if (d.holding) {
             // Caption read: pull the camera back out and let time run again.
-            if (d.holding.lonLat) globe.focus(d.holding.lonLat, 1.7);
+            // Unless the next stop is the same country: then the camera simply stays.
+            const coming = beats[d.next];
+            const stay = d.holding.kind === 'beat' && coming?.kind === 'beat' && !!coming.countryId && coming.countryId === d.holding.countryId;
+            if (!stay) {
+              if (d.holding.lonLat) globe.focus(d.holding.lonLat, 1.7);
+              globe.spotlight(null);
+              d.country = null;
+            }
             d.holding = null;
             setBeat(null);
           }
@@ -136,7 +188,12 @@ export function App({ initial }: { initial: RunSet }) {
             d.holding = b;
             d.holdUntil = now + 1900 + b.text.length * 32;
             setBeat(b);
-            if (b.lonLat) globe.focus(b.lonLat, b.kind === 'title' ? 1.5 : 0.75);
+            // The stop's country comes forward: outline, labelled sites, and the lanes that feed and leave it.
+            const alt = b.kind === 'beat' ? globe.spotlight(b.countryId ?? null) : 1.5;
+            const same = b.kind === 'beat' && !!b.countryId && b.countryId === d.country;
+            // Already here: glide to the new spot at the height the camera has, never out and back in.
+            if (b.lonLat) globe.focus(b.lonLat, same ? Math.min(alt, globe.altitude()) : alt);
+            d.country = b.kind === 'beat' ? b.countryId ?? null : null;
           }
         }
       }
@@ -147,7 +204,7 @@ export function App({ initial }: { initial: RunSet }) {
       globe.setTick(next);
       setTickState((prev) => (Math.floor(next) !== prev ? Math.floor(next) : prev));
       if (next >= HORIZON) {
-        if (cinemaRef.current) { setBeat(storyRef.current.beats.find((b) => b.kind === 'outro') ?? null); globe.resetView(); }
+        if (cinemaRef.current) { setBeat(storyRef.current.beats.find((b) => b.kind === 'outro') ?? null); globe.spotlight(null); globe.resetView(); }
         setPlaying(false);
         return;
       }
@@ -155,7 +212,7 @@ export function App({ initial }: { initial: RunSet }) {
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [playing, globe, quiet, page]);
+  }, [playing, globe, quiet, page, intro]);
 
   const select = useCallback((s: Selection | null, fly = true) => {
     setSelection(s);
@@ -164,12 +221,12 @@ export function App({ initial }: { initial: RunSet }) {
 
   const changeEvents = (next: WorldEvent[]) => setEvents(next);
 
-  const exitCinema = () => { globe?.setDrift(false); setCinema(false); setBeat(null); director.current.holding = null; director.current.holdUntil = 0; };
+  const exitCinema = () => { globe?.setDrift(false); if (cinemaRef.current) globe?.spotlight(null); setCinema(false); setBeat(null); director.current.holding = null; director.current.holdUntil = 0; };
   const startCinema = () => {
     select(null, false);
     setOpen({ impact: false, log: false, layers: false, conflicts: false });
     // A short beat of black-bar silence first, so the new run's script is in place before the title.
-    director.current = { next: 0, holdUntil: performance.now() + 300, holding: null };
+    director.current = { next: 0, holdUntil: performance.now() + 300, holding: null, country: null };
     globe?.setDrift(true);
     setBeat(null);
     setTick(0);
@@ -235,8 +292,9 @@ export function App({ initial }: { initial: RunSet }) {
 
   return (
     <FragmsTheme theme={THEME}>
-      <div className={`app${cinema && onGlobe ? ' cinema' : ''}`}>
+      <div className={`app${cinema && onGlobe ? ' cinema' : ''}${intro !== 'done' && onGlobe ? ' intro' : ''}`}>
         <GlobeView world={world} flights={flights} onReady={setGlobe} onSelect={select} />
+        {onGlobe && intro !== 'done' && <Opening leaving={intro === 'spinning'} onEnter={enter} />}
 
         <header className="top">
           <div className="top-left">
@@ -274,11 +332,11 @@ export function App({ initial }: { initial: RunSet }) {
           </>
         )}
 
-        <Cinema on={cinema && onGlobe} beat={beat} story={story} writing={writing} world={world} run={run} base={runSet.runs.baseline} events={shown} tick={tick} globe={globe} onExit={exitCinema} />
+        <Cinema on={cinema && onGlobe} beat={beat} story={story} writing={writing} world={world} run={run} base={runSet.runs.baseline} events={shown} tick={tick} globe={globe} estimate={estimate} onExit={exitCinema} />
 
         <div hidden={!onGlobe}>
           <Bar events={events} view={view} tick={tick} playing={playing} seed={seed}
-            status={sim.error ?? (sim.progress !== null ? `Simulating in the engine… ${Math.round(sim.progress * 100)}%` : null)}
+            status={sim.error ?? (sim.progress !== null ? `Simulating in the engine… ${Math.round(sim.progress * 100)}%` : estimateText)}
             onEvents={changeEvents} onView={setView} onTick={setTick} onPlay={setPlaying} />
         </div>
 

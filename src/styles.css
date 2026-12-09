@@ -389,25 +389,26 @@ ul.p-list { list-style: disc; padding-top: 4px; }
 .spark { width: 100%; min-width: 160px; }
 
 /* engine connection */
-.boot { position: fixed; inset: 0; z-index: 100; display: grid; align-content: center; justify-items: center; gap: 14px; margin: 0; color: #fff; font-family: 'Geist Variable', system-ui, sans-serif; background: radial-gradient(ellipse at 50% 42%, #101214 0%, #050505 62%); transition: opacity 0.7s cubic-bezier(0.22, 1, 0.36, 1), transform 0.7s cubic-bezier(0.22, 1, 0.36, 1), filter 0.7s; }
-.boot.leaving { opacity: 0; transform: scale(1.06); filter: blur(10px); pointer-events: none; }
-.boot-globe { width: 112px; height: 112px; margin-bottom: 14px; fill: none; stroke: #fff; overflow: visible; animation: boot-in 0.9s cubic-bezier(0.22, 1, 0.36, 1) both; }
-.boot-globe * { vector-effect: non-scaling-stroke; }
-.boot-globe .rim { stroke-width: 1.25; opacity: 0.9; }
-.boot-globe .meridian { stroke-width: 1; opacity: 0.5; transform-box: fill-box; transform-origin: center; animation: boot-turn 3.6s linear infinite; }
-.boot-globe .parallel { stroke-width: 1; opacity: 0.22; }
-.boot-globe .spark { fill: #fff; stroke: none; offset-path: path('M-44 0 C-44 -14 44 -14 44 0 C44 14 -44 14 -44 0'); animation: boot-orbit 2.8s linear infinite; filter: drop-shadow(0 0 6px #fff); }
-@keyframes boot-turn { 0%, 100% { transform: scaleX(1); } 12.5%, 87.5% { transform: scaleX(0.924); } 25%, 75% { transform: scaleX(0.707); } 37.5%, 62.5% { transform: scaleX(0.383); } 50% { transform: scaleX(0); } }
-@keyframes boot-orbit { to { offset-distance: 100%; } }
-@keyframes boot-in { from { opacity: 0; transform: scale(0.86); filter: blur(8px); } }
-.boot h1 { margin: 0; font-size: 30px; font-weight: 550; letter-spacing: -0.03em; }
-.boot h1 span { display: inline-block; opacity: 0; animation: boot-letter 0.7s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
-@keyframes boot-letter { from { opacity: 0; transform: translateY(0.35em); filter: blur(6px); } to { opacity: 1; transform: none; filter: none; } }
-.boot p { margin: 0; font-size: 13px; color: rgb(255 255 255 / 0.55); animation: boot-letter 0.5s 0.1s cubic-bezier(0.22, 1, 0.36, 1) both; }
-.boot p.boot-error { color: #eb6263; max-width: 46ch; text-align: center; line-height: 1.5; }
-.boot-bar { display: block; width: 150px; height: 2px; margin-top: 10px; border-radius: 2px; background: rgb(255 255 255 / 0.12); overflow: hidden; }
-.boot-bar > i { display: block; height: 100%; background: #fff; transform-origin: left; transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1); }
-@media (prefers-reduced-motion: reduce) { .boot-globe .meridian, .boot-globe .spark { animation: none; } .boot h1 span, .boot p { animation-duration: 0.01s; animation-delay: 0s !important; } }
+.opening { position: fixed; inset: 0; z-index: 50; width: 100%; display: grid; align-content: center; justify-items: center; gap: 10px; padding: 0 24px; color: #fff; text-align: center; font-family: 'Geist Variable', system-ui, sans-serif; cursor: pointer; background: radial-gradient(ellipse at center, rgb(0 0 0 / 0.5) 0%, rgb(0 0 0 / 0.12) 38%, rgb(0 0 0 / 0.55) 100%); transition: opacity 1.1s cubic-bezier(0.22, 1, 0.36, 1), filter 1.1s, transform 1.4s cubic-bezier(0.22, 1, 0.36, 1); }
+.opening:disabled { cursor: default; }
+.opening.solid { background: #050505; }
+.opening.leaving { opacity: 0; filter: blur(14px); transform: scale(1.12); pointer-events: none; }
+.opening:focus-visible { outline: none; }
+.opening h1 { margin: 0; font-size: clamp(56px, 10vw, 148px); line-height: 0.95; font-weight: 600; letter-spacing: -0.045em; text-shadow: 0 6px 60px rgb(0 0 0 / 0.75); }
+.opening h1 span { display: inline-block; opacity: 0; animation: opening-letter 0.9s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+@keyframes opening-letter { from { opacity: 0; transform: translateY(0.25em); filter: blur(10px); } to { opacity: 1; transform: none; filter: none; } }
+.opening-sub { margin: 0; font-size: 15px; color: rgb(255 255 255 / 0.7); text-shadow: 0 1px 14px rgb(0 0 0 / 0.9); animation: opening-letter 0.9s 0.5s cubic-bezier(0.22, 1, 0.36, 1) both; }
+/* Over the globe the title is already there from the loading screen: it does not arrive twice. */
+.opening.settled h1 span, .opening.settled .opening-sub { animation: none; opacity: 1; }
+.opening-cue { margin: 30px 0 0; padding: 11px 20px; border-radius: 999px; border: 1px solid rgb(255 255 255 / 0.28); background: rgb(0 0 0 / 0.35); backdrop-filter: blur(10px); font-size: 14px; font-weight: 500; animation: opening-letter 0.7s 0.2s cubic-bezier(0.22, 1, 0.36, 1) both, opening-breathe 2.6s 1.2s ease-in-out infinite; transition: background 0.25s, border-color 0.25s, color 0.25s; }
+.opening.solid .opening-cue { border-color: transparent; background: none; color: rgb(255 255 255 / 0.5); animation: opening-letter 0.7s 0.2s both; }
+.opening:not(:disabled):hover .opening-cue, .opening:focus-visible .opening-cue { background: #fff; border-color: #fff; color: #0a0a0a; }
+.opening-cue.error { color: #eb6263; max-width: 46ch; line-height: 1.5; }
+@keyframes opening-breathe { 50% { border-color: rgb(255 255 255 / 0.7); box-shadow: 0 0 0 6px rgb(255 255 255 / 0.06); } }
+/* Until the visitor clicks in, the interface stays out of the way. */
+.app .top, .app .dock { transition: opacity 0.9s ease; }
+.app.intro .top, .app.intro .panel, .app.intro .dock { opacity: 0; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .opening h1 span, .opening-sub, .opening-cue { animation-duration: 0.01s; animation-delay: 0s !important; } }
 .engine-tag { font: 500 11px/1 'Geist Mono Variable', ui-monospace, monospace; letter-spacing: 0.01em; color: rgb(255 255 255 / 0.5); white-space: nowrap; }
 .engine-tag.mock { color: #f0b354; }
 .method-note { grid-column: 1 / -1; margin: 0 0 8px; padding: 12px 14px; border: 1px solid rgb(255 255 255 / 0.14); border-radius: 10px; color: rgb(255 255 255 / 0.72); font-size: 13px; line-height: 1.5; }
@@ -545,3 +546,16 @@ ul.p-list { list-style: disc; padding-top: 4px; }
 .x-facts dd { margin: 4px 0 0; font-size: 24px; font-weight: 550; letter-spacing: -0.02em; color: var(--foreground); font-variant-numeric: tabular-nums; }
 .paper code { font: 500 0.86em 'Geist Mono Variable', ui-monospace, monospace; padding: 1px 5px; border-radius: 5px; background: rgb(255 255 255 / 0.08); }
 @media (max-width: 720px) { .x-agents { grid-template-columns: 1fr; } .x-bars li { grid-template-columns: 96px 1fr 40px; } }
+
+/* ── war layer tags ───────────────────────────────────────────────────────── */
+.g-tags { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.g-tag { position: absolute; left: 0; top: 0; display: grid; grid-template-columns: auto auto; column-gap: 7px; align-items: center; padding-left: 16px; margin-top: -26px; white-space: nowrap; opacity: 0; transition: opacity 0.3s var(--ease); will-change: transform; }
+.g-tag.on { opacity: 1; }
+.g-tag i { grid-row: 1 / 3; width: 1px; height: 22px; margin-left: -16px; background: rgb(255 255 255 / 0.55); transform: translate(0, 12px) rotate(35deg); transform-origin: bottom; }
+.g-tag span { font: 600 10.5px/1.2 var(--sans); letter-spacing: 0.06em; text-transform: uppercase; color: #fff; text-shadow: 0 0 8px rgb(0 0 0 / 0.9), 0 0 3px #000; }
+.g-tag em { grid-column: 2; font: 400 10.5px/1.2 var(--sans); font-style: normal; color: rgb(255 255 255 / 0.72); text-shadow: 0 0 8px rgb(0 0 0 / 0.9), 0 0 3px #000; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.g-tag.sim span { color: #ff8a7f; }
+.g-tag.sim i { background: #ff8a7f; }
+.cine-estimate { margin: 14px 0 0; max-width: 62ch; font-size: 15px; line-height: 1.5; color: rgb(255 255 255 / 0.86); }
+.cine-estimate b { font-weight: 600; color: #fff; }
+.cine-estimate small { display: block; margin-top: 4px; font-size: 12px; color: rgb(255 255 255 / 0.5); }

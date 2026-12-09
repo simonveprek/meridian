@@ -110,6 +110,8 @@ export interface WorldEvent {
   id: Id;
   title: string;
   description?: string;
+  /** The sentence the user typed, when the event came from the composer. */
+  sourceText?: string;
   startTick: number;
   endTickExclusive: number;
   effects: EconomicEffect[];
