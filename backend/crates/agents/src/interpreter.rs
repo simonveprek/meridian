@@ -1,6 +1,6 @@
 //! Event Interpreter: natural language -> typed, validated `WorldEvent` proposal.
 
-use cascade_engine::events::validate_event;
+use cascade_engine::events::{resolve, validate_event};
 use cascade_engine::model::{Sector, TransportMode, World};
 use cascade_engine::{
     Direction, EconomicEffect, EffectFilter, EventValidation, Metric, Provenance, TargetType,
@@ -61,6 +61,9 @@ simulation. Output only shocks the engine supports:\n\
   direction exports/imports/both, optional commodities, modes and counterpart countries), transport_mode \
   (targetIds like ['air']; filter.countries = edges touching any of these countries), chokepoint (targetIds like \
   ['suez']), or sector node ids.\n\
+filter.countries always means the OTHER end of the trade (the trading partner), never the targeted country itself: \
+to hit all of China's exports use targetIds ['CHN'], direction exports and countries []. Empty commodities, modes or \
+countries mean no restriction; leave them empty unless the text narrows them.\n\
 Represent wars and conflicts purely as economic shocks. Pick conservative, plausible magnitudes and durations when \
 the text does not specify them, and list every such choice in assumptions. Use startTick 5 unless the text implies \
 otherwise. Mark provenance hypothetical unless the user says it actually happened (historical) or is in the news \
@@ -155,6 +158,50 @@ fn to_event(v: &Value) -> Result<(WorldEvent, Vec<String>), String> {
     Ok((event, from(&v["clarifications"]).unwrap_or_default()))
 }
 
+/// Models tend to repeat the targeted country in `filter.countries`, which means "trading partner" and
+/// so selects nothing. When an effect resolves to no entities, drop the partner filter, and then
+/// the mode filter, if that makes it resolve. Returns a note per repaired effect.
+fn repair(world: &World, event: &mut WorldEvent) -> Vec<String> {
+    let empty = |e: &EconomicEffect| {
+        resolve(world, e).is_ok_and(|r| r.nodes.is_empty() && r.edges.is_empty())
+    };
+    let mut notes = Vec::new();
+    for (index, effect) in event.effects.iter_mut().enumerate() {
+        // Partner == target would select only the country's trade with itself.
+        let own = effect.target_type == TargetType::Country
+            && effect.metric.is_trade()
+            && !effect.filter.countries.is_empty()
+            && effect
+                .filter
+                .countries
+                .iter()
+                .all(|c| effect.target_ids.contains(c));
+        if own {
+            effect.filter.countries.clear();
+            notes.push(format!(
+                "Effect {index} named its own country as trading partner; applied to all partners instead."
+            ));
+        }
+        if !empty(effect) {
+            continue;
+        }
+        let mut fixed = effect.clone();
+        fixed.filter.countries.clear();
+        let mut what = "trading-partner filter";
+        if empty(&fixed) {
+            fixed.filter.modes.clear();
+            what = "trading-partner and transport-mode filters";
+        }
+        if !empty(&fixed) {
+            *effect = fixed;
+            notes.push(format!(
+                "Effect {index} matched nothing as written; its {what} was dropped."
+            ));
+        }
+    }
+    notes
+}
+
 /// Interpret free text. On validation errors the model gets one repair attempt.
 pub async fn interpret(
     client: &OpenAiClient,
@@ -177,7 +224,9 @@ pub async fn interpret(
                 3000,
             )
             .await?;
-        let (event, clarifications) = to_event(&out).map_err(LlmError::Malformed)?;
+        let (mut event, clarifications) = to_event(&out).map_err(LlmError::Malformed)?;
+        let notes = repair(world, &mut event);
+        event.assumptions.extend(notes);
         let validation = validate_event(world, &event, horizon_days);
         let ok = validation.valid;
         let result = InterpretResult {
@@ -206,6 +255,22 @@ pub async fn interpret(
 mod tests {
     use super::*;
     use cascade_engine::world::synthetic_world;
+
+    #[test]
+    fn drops_a_partner_filter_that_names_the_target() {
+        let world = synthetic_world();
+        let c = world.countries[0].id.clone();
+        let out = json!({
+            "title": "Export squeeze", "description": "", "startTick": 5, "durationDays": 10, "provenance": "hypothetical",
+            "effects": [{ "targetType": "country", "targetIds": [c], "metric": "trade_capacity", "multiplier": 0.5,
+                          "commodities": [], "modes": [], "countries": [c], "direction": "exports" }],
+            "assumptions": [], "clarifications": []
+        });
+        let (mut event, _) = to_event(&out).unwrap();
+        assert_eq!(repair(&world, &mut event).len(), 1);
+        assert!(event.effects[0].filter.countries.is_empty());
+        assert!(!resolve(&world, &event.effects[0]).unwrap().edges.is_empty());
+    }
 
     #[test]
     fn converts_model_output_into_valid_event() {

@@ -107,6 +107,10 @@ export class Globe {
   private countryIdx = new Map<Id, number>();
 
   private targetAlt = 3.3;
+  /** Guided playback: after each move the camera keeps drifting sideways and easing in, down to this altitude. */
+  private drift = false;
+  private driftFloor = 0;
+  private pinned: { el: HTMLElement; p: THREE.Vector3 } | null = null;
   private fly: { from: THREE.Vector3; to: THREE.Vector3; alt0: number; alt1: number; t0: number; dur: number; hump: number } | null = null;
   private pointer = { x: 0, y: 0, downX: 0, downY: 0, down: false, inside: false, dirty: false };
 
@@ -314,6 +318,18 @@ export class Globe {
   selectionFor(modelId: Id): Selection | null {
     const f = this.featByModel.get(modelId);
     return f ? { key: f.key, name: f.name, modelId, num: f.geo.id !== undefined ? String(f.geo.id) : null } : null;
+  }
+
+  /** Keep an overlay element on a place as the camera moves (guided playback's location pulse). */
+  pin(el: HTMLElement | null, at: LonLat | null) {
+    this.pinned = el && at ? { el, p: ll2v(at[0], at[1]) } : null;
+  }
+
+  /** Slow sideways drift and push-in between camera moves, for guided playback. */
+  setDrift(on: boolean) {
+    this.drift = on;
+    this.controls.autoRotateSpeed = on ? 0.16 : 0.35;
+    if (!on) this.driftFloor = Infinity;
   }
 
   resetView() { this.flyTo(v2ll(this.camera.position), 3.3); }
@@ -901,12 +917,21 @@ export class Globe {
       const alt = f.alt0 + (f.alt1 - f.alt0) * e + Math.sin(Math.PI * e) * f.hump;
       slerp(f.from, f.to, e, this.camera.position).multiplyScalar(1 + alt);
       this.camera.lookAt(0, 0, 0);
-      if (u >= 1) { this.fly = null; this.controls.enabled = true; this.targetAlt = f.alt1; }
+      if (u >= 1) {
+        this.fly = null; this.controls.enabled = true; this.targetAlt = f.alt1;
+        if (this.drift) { this.controls.autoRotate = true; this.driftFloor = f.alt1 * 0.86; }
+      }
     } else {
       this.controls.update();
+      if (this.drift && this.targetAlt > this.driftFloor) this.targetAlt = Math.max(this.driftFloor, this.targetAlt * 0.9994);
       const cur = this.camera.position.length() - 1;
       const next = Math.abs(this.targetAlt - cur) < 1e-4 ? this.targetAlt : cur + (this.targetAlt - cur) * 0.16;
       this.camera.position.setLength(1 + next);
+    }
+    if (this.pinned) {
+      const q = this.pinned.p.clone().project(this.camera);
+      const r = this.renderer.domElement.getBoundingClientRect();
+      this.pinned.el.style.transform = `translate3d(${((q.x + 1) / 2 * r.width).toFixed(1)}px,${((1 - q.y) / 2 * r.height).toFixed(1)}px,0)`;
     }
     const alt = this.camera.position.length() - 1;
     this.controls.rotateSpeed = THREE.MathUtils.clamp(alt / 2.2, 0.02, 1) * 0.85;
@@ -940,7 +965,7 @@ export class Globe {
     const to = ll2v(target[0], target[1]);
     const ang = from.angleTo(to);
     const alt0 = this.camera.position.length() - 1;
-    this.fly = { from, to, alt0, alt1: alt, t0: performance.now(), dur: 900 + ang * 500, hump: Math.max(0, ang * 0.45 - Math.max(alt0, alt) * 0.3) };
+    this.fly = { from, to, alt0, alt1: alt, t0: performance.now(), dur: (900 + ang * 500) * (this.drift ? 1.25 : 1), hump: Math.max(0, ang * 0.45 - Math.max(alt0, alt) * 0.3) };
     this.controls.enabled = false;
     this.controls.autoRotate = false;
   }

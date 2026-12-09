@@ -310,8 +310,7 @@ async fn decide_single_shot(
         .into_iter()
         .flatten()
         .find(|t| t["name"] == "submit_decision")
-        .map(|t| t["parameters"].clone())
-        .unwrap_or(Value::Null);
+        .map_or(Value::Null, |t| t["parameters"].clone());
     let input = format!(
         "{opening}\n\nAlternatives (candidate relations you may switch volume to): {alts}\n\
          Market summary: {market}\nRecent log entries relevant to you: {log}\n\n\

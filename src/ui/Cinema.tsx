@@ -7,6 +7,7 @@ import { tickDate } from '../sim/scenarios';
 import { SECTORS, SECTOR_LABEL } from '../sim/types';
 import type { MetricKey, Run, World, WorldEvent } from '../sim/types';
 import type { Beat, Story } from '../story';
+import type { Globe } from '../globe/Globe';
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 const date = (t: number) => tickDate(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
@@ -19,7 +20,7 @@ function Words({ text, delay = 0 }: { text: string; delay?: number }) {
     <>
       {text.split(/\s+/).map((w, i) => (
         // eslint-disable-next-line react/no-array-index-key
-        <span key={i} className="cine-word" style={{ animationDelay: `${delay + i * 38}ms` }}>{w} </span>
+        <span key={i} className="cine-word" style={{ animationDelay: `${delay + i * 24}ms` }}>{w} </span>
       ))}
     </>
   );
@@ -104,8 +105,8 @@ function local(world: World, run: Run, ref: Run, tick: number, countryId: string
   return { demand: hh ? run.nodeRatio[tick * N + hh.idx] : null, output, hit, lane };
 }
 
-export function Cinema({ on, beat, story, writing, world, run, base, events, tick, onExit }: {
-  on: boolean; beat: Beat | null; story: Story; writing: boolean; world: World; run: Run; base: Run; events: WorldEvent[]; tick: number; onExit: () => void;
+export function Cinema({ on, beat, story, writing, world, run, base, events, tick, globe, onExit }: {
+  globe: Globe | null; on: boolean; beat: Beat | null; story: Story; writing: boolean; world: World; run: Run; base: Run; events: WorldEvent[]; tick: number; onExit: () => void;
 }) {
   const t = Math.min(run.horizon, tick);
   const N = run.nNodes, C = run.nCountries;
@@ -155,6 +156,9 @@ export function Cinema({ on, beat, story, writing, world, run, base, events, tic
             </motion.aside>
           )}
 
+          {/* The camera centres on the place in question; a soft pulse marks it. */}
+          {beat?.kind === 'beat' && beat.lonLat && <i key={beat.id} className="cine-here" ref={(el) => { globe?.pin(el, beat.lonLat); return () => globe?.pin(null, null); }}><i /></i>}
+
           <AnimatePresence mode="wait">
             {beat?.kind === 'title' && (
               <motion.div key="title" className="cine-title" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, filter: 'blur(8px)' }} transition={{ duration: 0.6, ease: EASE }}>
@@ -167,9 +171,9 @@ export function Cinema({ on, beat, story, writing, world, run, base, events, tic
               <motion.div key={beat.id} className="cine-brief glass" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8, filter: 'blur(6px)' }} transition={{ duration: 0.5, ease: EASE }}>
                 <span className="cine-kicker">Day {beat.tick} · {date(beat.tick)}{beat.label ? ` · ${beat.label}` : ''}</span>
                 {beat.where && <motion.h2 initial={{ opacity: 0, filter: 'blur(10px)' }} animate={{ opacity: 1, filter: 'blur(0px)' }} transition={{ duration: 0.8, delay: 0.15, ease: EASE }}>{beat.where}</motion.h2>}
-                <p><Words text={beat.text} delay={350} /></p>
+                <p><Words text={beat.text} delay={200} /></p>
                 {here && (
-                  <motion.dl initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.6, delay: 1.1, ease: EASE }}>
+                  <motion.dl initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.5, delay: 0.7, ease: EASE }}>
                     {here.demand !== null && <div className={here.demand < 0.97 ? 'bad' : ''}><dt>Household demand met</dt><dd>{pct(here.demand)}</dd></div>}
                     {here.output !== null && <div className={here.output < 0.9 ? 'bad' : ''}><dt>Industrial output</dt><dd>{pct(here.output)} <small>of normal</small></dd></div>}
                     {here.hit && here.hit.ratio < 0.98 && <div className="bad"><dt>Hardest-hit sector</dt><dd>{here.hit.name} {pct(here.hit.ratio)} <small>{here.hit.cover > 0 ? `· ${here.hit.cover.toFixed(1)} days of inputs left` : ''}</small></dd></div>}

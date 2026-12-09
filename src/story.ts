@@ -40,6 +40,26 @@ function place(world: World, entityId: string | undefined): { lonLat: LonLat | n
   return country ? { lonLat: country.coordinates, name: country.name, id: country.id } : { lonLat: null, name: '' };
 }
 
+/**
+ * Where an event is centred: the country that the largest share of each effect lands on.
+ * A narrow effect (China's exports) outweighs a blanket one (every country's output).
+ */
+function epicentre(world: World, events: WorldEvent[]): string | undefined {
+  const score = new Map<string, number>();
+  for (const fx of events.flatMap((e) => e.effects)) {
+    const hit = new Map<string, number>();
+    const add = (nodeId: string) => { const c = nodeId.split(':')[0]; hit.set(c, (hit.get(c) ?? 0) + 1); };
+    let n = 0;
+    for (const id of fx.nodeIds ?? []) { add(id); n += 1; }
+    for (const id of fx.edgeIds ?? []) { const [s, b] = id.split('>'); add(s); if (b && b.split(':')[0] !== s.split(':')[0]) add(b); n += 1; }
+    if (!n) for (const id of fx.targetIds) if (world.countryById.has(id.split(':')[0])) { add(id); n = fx.targetIds.length; }
+    hit.forEach((k, c) => score.set(c, (score.get(c) ?? 0) + k / n));
+  }
+  let best: string | undefined, top = 0;
+  score.forEach((v, c) => { if (v > top && world.countryById.has(c)) { top = v; best = c; } });
+  return best;
+}
+
 const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
 
 function frame(world: World, runSet: RunSet, view: ScenarioKind, events: WorldEvent[]): { title: Beat; outro: Beat } {
@@ -50,7 +70,7 @@ function frame(world: World, runSet: RunSet, view: ScenarioKind, events: WorldEv
   const a = runSet.runs.adaptive, d = runSet.runs.disrupted;
   const unmetA = a.metrics.unmet[T], unmetD = d.metrics.unmet[T];
   const first = events[0];
-  const where = place(world, first?.effects.flatMap((f) => f.nodeIds ?? [])[0] ?? first?.effects[0]?.targetIds[0]);
+  const where = place(world, epicentre(world, events) ?? first?.effects[0]?.targetIds[0]);
   return {
     title: {
       id: 'title', kind: 'title', tick: 0, lonLat: where.lonLat,
@@ -92,8 +112,9 @@ function shock(world: World, events: WorldEvent[], rec: SimulationRecord | undef
   if (!ev) return null;
   const fx = ev.effects[0];
   const change = fx ? `${METRIC_WORD[fx.metric][0].toUpperCase()}${METRIC_WORD[fx.metric].slice(1)} ${fx.multiplier < 1 ? 'falls' : 'rises'} to ${Math.round(fx.multiplier * 100)}%${fx.label ? ` on ${fx.label}` : ''}, for ${ev.endTickExclusive - ev.startTick} days.` : '';
+  const at = place(world, epicentre(world, [ev]) ?? rec.entityIds[0]);
   const lead = (ev.description && ev.description !== ev.title ? ev.description : ev.title).replace(/\.?$/, '.');
-  return { id: rec.id, kind: 'beat', tick: rec.tick, kicker: `${day(rec.tick)} · the shock`, label: 'The shock', where: place(world, rec.entityIds[0]).name, countryId: place(world, rec.entityIds[0]).id, text: `${lead} ${change}`.trim(), lonLat: place(world, rec.entityIds[0]).lonLat };
+  return { id: rec.id, kind: 'beat', tick: rec.tick, kicker: `${day(rec.tick)} · the shock`, label: 'The shock', where: at.name, countryId: at.id, text: `${lead} ${change}`.trim(), lonLat: at.lonLat };
 }
 
 /** Beats taken straight from the engine's log. */
@@ -110,6 +131,10 @@ export function engineStory(world: World, runSet: RunSet, view: ScenarioKind): S
     return { id: r.id, kind: 'beat', tick: r.tick, kicker: `${day(r.tick)} · ${kicker}`, label: kicker[0].toUpperCase() + kicker.slice(1), where: p.name, countryId: p.id, text: r.text, lonLat: p.lonLat };
   };
 
+  // A record about the event itself lists everything it touches; show it where the event is centred.
+  const centre = place(world, epicentre(world, events));
+  const centred = (b: Beat | null): Beat | null => (b && centre.lonLat ? { ...b, where: centre.name, countryId: centre.id, lonLat: centre.lonLat } : b);
+
   let lowAt = 0, lowV = 1;
   run.metrics.fulfillment.forEach((v, t) => { if (v < lowV) { lowV = v; lowAt = t; } });
   let worst: LonLat | null = null, worstName = 'Worldwide', worstId: string | undefined, stress = 0;
@@ -122,7 +147,7 @@ export function engineStory(world: World, runSet: RunSet, view: ScenarioKind): S
     from(first((r) => r.type === 'shortage_detected'), 'shelves run short'),
     lowV < 0.999 ? { id: 'low', kind: 'beat', tick: lowAt, kicker: `${day(lowAt)} · the low point`, label: 'The low point', where: worstName, countryId: worstId, lonLat: worst,
       text: `${pct(lowV)} of household demand is met worldwide, with prices ${((run.metrics.price[lowAt] - 1) * 100).toFixed(0)}% above normal.` } as Beat : null,
-    from(first((r) => r.type === 'event_ended'), 'the shock ends'),
+    centred(from(first((r) => r.type === 'event_ended'), 'the shock ends')),
     from(last((r) => r.type === 'recovered'), 'recovery'),
   ].filter((b): b is Beat => !!b && b.tick > 0 && b.tick < run.horizon);
 
@@ -143,15 +168,18 @@ export const NARRATION_PROMPT = [
 export function llmStory(world: World, runSet: RunSet, view: ScenarioKind, findings: Finding[], model: string): Story | null {
   const run = runSet.runs[view];
   const byId = new Map(run.log.map((r) => [r.id, r]));
-  const origin = runSet.events.flatMap((e) => e.effects.flatMap((x) => x.nodeIds ?? []));
+  const origin = epicentre(world, runSet.events);
+  // A record about the event itself lists everything it touches, so its first entity says nothing about where.
+  const wide = (id: string) => { const r = byId.get(id); return !r || r.type === 'event_started' || r.type === 'event_ended'; };
   const beats: Beat[] = [];
   findings.forEach((f, i) => {
     const cited = f.recordIds.map((id) => byId.get(id)).find(Boolean);
     const tick = f.ticks[0] ?? cited?.tick;
     if (tick === undefined || tick <= 0 || tick >= run.horizon || !f.text.trim()) return;
     // The model does not always name an entity we can place: fall back to what its citations are about, then to the event.
-    const cites = f.recordIds.flatMap((id) => byId.get(id)?.entityIds ?? []);
-    const p = [...f.entityIds, ...cites, ...origin].map((id) => place(world, id)).find((x) => x.lonLat) ?? place(world, undefined);
+    const cites = f.recordIds.filter((id) => !wide(id)).flatMap((id) => byId.get(id)?.entityIds ?? []);
+    const about = f.recordIds.length > 0 && f.recordIds.every(wide) ? [] : f.entityIds;
+    const p = [...about, ...cites, ...(origin ? [origin] : [])].map((id) => place(world, id)).find((x) => x.lonLat) ?? place(world, undefined);
     beats.push({ id: `llm-${i}`, kind: 'beat', tick, kicker: p.name ? `${day(tick)} · ${p.name}` : day(tick), where: p.name, countryId: p.id, text: f.text.trim(), lonLat: p.lonLat });
   });
   if (beats.length < 3) return null;

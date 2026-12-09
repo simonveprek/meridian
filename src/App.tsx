@@ -30,6 +30,7 @@ const PAGES: { id: Page; label: string }[] = [
 const readPage = (): Page => { const h = window.location.hash.replace(/^#\/?/, ''); return h === 'analytics' || h === 'method' ? h : 'globe'; };
 
 const DAYS_PER_SECOND = 2.2;
+const CINEMA_SPEED = 2.4;
 const THEME = {
   accent: '#ffffff',
   glow: ['#ffffff', '#9a9a9a', '#d6d6d6', '#6e6e6e'] as [string, string, string, string],
@@ -120,8 +121,9 @@ export function App({ initial }: { initial: RunSet }) {
       if (cinemaRef.current) {
         const d = director.current;
         const beats = storyRef.current.beats;
-        if (now < d.holdUntil) rate *= d.holding?.kind === 'title' ? 0 : 0.07;
+        if (now < d.holdUntil) rate *= d.holding?.kind === 'title' ? 0 : 0.1;
         else {
+          rate *= CINEMA_SPEED; // between turning points the days run fast
           if (d.holding) {
             // Caption read: pull the camera back out and let time run again.
             if (d.holding.lonLat) globe.focus(d.holding.lonLat, 1.7);
@@ -132,7 +134,7 @@ export function App({ initial }: { initial: RunSet }) {
           if (b && b.kind !== 'outro' && clock.current >= b.tick) {
             d.next++;
             d.holding = b;
-            d.holdUntil = now + 3600 + b.text.length * 46;
+            d.holdUntil = now + 1900 + b.text.length * 32;
             setBeat(b);
             if (b.lonLat) globe.focus(b.lonLat, b.kind === 'title' ? 1.5 : 0.75);
           }
@@ -162,12 +164,13 @@ export function App({ initial }: { initial: RunSet }) {
 
   const changeEvents = (next: WorldEvent[]) => setEvents(next);
 
-  const exitCinema = () => { setCinema(false); setBeat(null); director.current.holding = null; director.current.holdUntil = 0; };
+  const exitCinema = () => { globe?.setDrift(false); setCinema(false); setBeat(null); director.current.holding = null; director.current.holdUntil = 0; };
   const startCinema = () => {
     select(null, false);
     setOpen({ impact: false, log: false, layers: false, conflicts: false });
     // A short beat of black-bar silence first, so the new run's script is in place before the title.
-    director.current = { next: 0, holdUntil: performance.now() + 500, holding: null };
+    director.current = { next: 0, holdUntil: performance.now() + 300, holding: null };
+    globe?.setDrift(true);
     setBeat(null);
     setTick(0);
     setCinema(true);
@@ -271,7 +274,7 @@ export function App({ initial }: { initial: RunSet }) {
           </>
         )}
 
-        <Cinema on={cinema && onGlobe} beat={beat} story={story} writing={writing} world={world} run={run} base={runSet.runs.baseline} events={shown} tick={tick} onExit={exitCinema} />
+        <Cinema on={cinema && onGlobe} beat={beat} story={story} writing={writing} world={world} run={run} base={runSet.runs.baseline} events={shown} tick={tick} globe={globe} onExit={exitCinema} />
 
         <div hidden={!onGlobe}>
           <Bar events={events} view={view} tick={tick} playing={playing} seed={seed}

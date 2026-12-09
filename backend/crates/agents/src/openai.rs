@@ -22,7 +22,7 @@ pub struct OpenAiConfig {
     /// Path of the Codex CLI. When set, calls run through `codex exec` instead of the HTTP API.
     pub codex_bin: Option<String>,
     /// Let the economic agents call Codex too. Off by default: one adaptive run makes ~130 calls,
-    /// which exhausts a ChatGPT plan's usage limit. The interpreter and analyst always use it.
+    /// which exhausts a `ChatGPT` plan's usage limit. The interpreter and analyst always use it.
     pub codex_agents: bool,
 }
 
