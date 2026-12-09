@@ -526,13 +526,13 @@ export class Globe {
     // camera, low and to one side, so mountain ranges always cast visible shading.
     const loader = new THREE.TextureLoader();
     const aniso = this.renderer.capabilities.getMaxAnisotropy();
-    const color = loader.load('/textures/earth-color.jpg');
+    const color = loader.load(import.meta.env.BASE_URL + 'textures/earth-color.jpg');
     color.colorSpace = THREE.SRGBColorSpace;
     color.anisotropy = aniso;
-    const relief = loader.load('/textures/earth-relief.png');
+    const relief = loader.load(import.meta.env.BASE_URL + 'textures/earth-relief.png');
     relief.anisotropy = aniso;
-    const water = loader.load('/textures/earth-water.png');
-    const night = loader.load('/textures/earth-night.jpg');
+    const water = loader.load(import.meta.env.BASE_URL + 'textures/earth-water.png');
+    const night = loader.load(import.meta.env.BASE_URL + 'textures/earth-night.jpg');
     night.colorSpace = THREE.SRGBColorSpace;
     night.anisotropy = aniso;
     // Sun-lit Earth: daylight with relief shading and ocean glint, city lights after dusk.

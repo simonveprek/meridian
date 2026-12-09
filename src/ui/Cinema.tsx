@@ -1,6 +1,7 @@
 // Guided playback. The camera travels to each turning point (the director lives in App);
 // this overlay explains it: a caption with the local numbers on the left, and the state of
 // the whole economy on the right as charts that draw themselves as the days pass.
+import { Speed } from './Bar';
 import { useMemo } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { tickDate } from '../sim/scenarios';
@@ -106,7 +107,8 @@ function local(world: World, run: Run, ref: Run, tick: number, countryId: string
   return { demand: hh ? run.nodeRatio[tick * N + hh.idx] : null, output, hit, lane };
 }
 
-export function Cinema({ on, beat, story, writing, world, run, base, events, tick, globe, estimate, onExit }: {
+export function Cinema({ on, beat, story, writing, world, run, base, events, tick, globe, estimate, onExit, speed, onSpeed }: {
+  speed?: number; onSpeed?: (s: number) => void;
   globe: Globe | null; estimate: DeliveryEstimate | null; on: boolean; beat: Beat | null; story: Story; writing: boolean; world: World; run: Run; base: Run; events: WorldEvent[]; tick: number; onExit: () => void;
 }) {
   const t = Math.min(run.horizon, tick);
@@ -131,7 +133,10 @@ export function Cinema({ on, beat, story, writing, world, run, base, events, tic
 
           <div className="cine-head">
             <span>{writing ? 'Writing the narration…' : story.llm ? `Narrated by ${story.source}, from the simulation log` : 'Narrated from the simulation log'}</span>
-            <button onClick={onExit}>Exit guided playback <kbd>Esc</kbd></button>
+            <div className="cine-tools">
+              {speed !== undefined && onSpeed && <Speed value={speed} onChange={onSpeed} />}
+              <button onClick={onExit}>Exit guided playback <kbd>Esc</kbd></button>
+            </div>
           </div>
 
           {beat?.kind !== 'title' && beat?.kind !== 'outro' && (

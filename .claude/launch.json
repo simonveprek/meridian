@@ -1,7 +1,50 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "meridian", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev"], "port": 5173 },
-    { "name": "cascade-api", "runtimeExecutable": "sh", "runtimeArgs": ["-c", "cd backend && exec cargo run --release -p cascade-server"], "port": 8080 }
+    {
+      "name": "meridian",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
+      "port": 5173
+    },
+    {
+      "name": "cascade-api",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd backend && exec cargo run --release -p cascade-server"
+      ],
+      "port": 8080
+    },
+    {
+      "name": "site",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd site && exec npm run dev"
+      ],
+      "port": 3210
+    },
+    {
+      "name": "meridian-record",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "VITE_PRESENTATION=record exec npx vite --port 5174 --strictPort --bypass-lock"
+      ],
+      "port": 5174
+    },
+    {
+      "name": "meridian-present",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "VITE_PRESENTATION=1 VITE_API_URL=http://127.0.0.1:9 exec npx vite --port 5175 --strictPort --bypass-lock"
+      ],
+      "port": 5175
+    }
   ]
 }

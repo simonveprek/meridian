@@ -1,0 +1,58 @@
+name: pages
+
+# The landing page (site/, Next.js static export) at the root, and the simulator in presentation
+# mode at /app/: it replays public/presentation.json.gz, so it needs no backend and no model.
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", "src/**", "public/**", "shared/**", "index.html", "package*.json", "vite.config.ts", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            site/package-lock.json
+      - id: pages
+        uses: actions/configure-pages@v5
+      - name: Build the simulator (presentation mode)
+        run: npm ci && npm run build
+        env:
+          VITE_PRESENTATION: "1"
+          VITE_BASE: ${{ steps.pages.outputs.base_path }}/app/
+      - name: Build the landing page
+        working-directory: site
+        run: npm ci && npm run build
+        env:
+          NEXT_PUBLIC_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+          NEXT_PUBLIC_APP_URL: ${{ steps.pages.outputs.base_path }}/app/
+      - name: Put the simulator under /app
+        run: mkdir -p site/out/app && cp -R dist/. site/out/app/ && touch site/out/.nojekyll
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site/out
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

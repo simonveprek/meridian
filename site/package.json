@@ -1,0 +1,33 @@
+{
+  "name": "meridian-site",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev -p 3210",
+    "build": "next build",
+    "start": "next start -p 3210",
+    "engine:sync": "node scripts/sync-engine.mjs"
+  },
+  "dependencies": {
+    "d3-geo": "^3.1.2",
+    "framer-motion": "^13.2.0",
+    "geist": "^1.7.2",
+    "next": "16.3.5",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
+    "topojson-client": "^3.1.0",
+    "world-atlas": "^2.0.2"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4",
+    "@types/d3-geo": "^3.1.0",
+    "@types/geojson": "^7946.0.16",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@types/topojson-client": "^3.1.5",
+    "tailwindcss": "^4",
+    "typescript": "^5"
+  },
+  "engines": { "node": ">=20.9" }
+}

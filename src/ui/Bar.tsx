@@ -6,6 +6,7 @@ import { motion } from 'framer-motion';
 import { Pause, Play, X } from 'lucide-react';
 import { interpretEvent, presets } from '../api';
 import { Approve } from '../fragms/approve';
+import { PRESENTING, RECORDING, SENTENCE, SPEEDS } from '../presentation';
 import { Composer } from '../fragms/composer';
 import { HORIZON } from '../sim/engine';
 import { tickDate } from '../sim/scenarios';
@@ -56,9 +57,23 @@ interface Props {
   onPlay: (p: boolean) => void;
   /** A sentence sent from elsewhere in the app (e.g. a conflict's what-if) to interpret. */
   seed?: { text: string; n: number } | null;
+  /** Playback speed, offered while presenting. */
+  speed?: number;
+  onSpeed?: (s: number) => void;
 }
 
-export function Bar({ status, action, events, view, tick, playing, onEvents, onView, onTick, onPlay, seed }: Props) {
+const FIXED = PRESENTING || RECORDING;
+
+/** 1×, 5×, 10×, 20×: how fast the days run. */
+export function Speed({ value, onChange }: { value: number; onChange: (s: number) => void }) {
+  return (
+    <div className="speed" role="radiogroup" aria-label="Playback speed">
+      {SPEEDS.map((s) => <button key={s} role="radio" aria-checked={s === value} onClick={() => onChange(s)}>{s}×</button>)}
+    </div>
+  );
+}
+
+export function Bar({ status, action, events, view, tick, playing, onEvents, onView, onTick, onPlay, seed, speed, onSpeed }: Props) {
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<WorldEvent | null>(null);
   const [note, setNote] = useState('');
@@ -66,7 +81,8 @@ export function Bar({ status, action, events, view, tick, playing, onEvents, onV
   const submit = async (text: string) => {
     if (!text.trim() || busy) return;
     setBusy(true); setNote(''); setDraft(null);
-    const res = await interpretEvent(text, tick);
+    // Presenting or recording: whatever was typed is read as the recorded sentence.
+    const res = await interpretEvent(FIXED ? SENTENCE : text, tick);
     setBusy(false);
     if (res.event) setDraft(res.event); else setNote(res.note);
   };
@@ -135,7 +151,7 @@ export function Bar({ status, action, events, view, tick, playing, onEvents, onV
           id: p.id,
           label: p.title,
           note: p.blurb,
-          onSelect: () => { setDraft(null); setNote(''); onEvents(p.events()); },
+          onSelect: () => { if (FIXED) { void submit(SENTENCE); return; } setDraft(null); setNote(''); onEvents(p.events()); },
         }))}
       />
       </div>
@@ -156,6 +172,7 @@ export function Bar({ status, action, events, view, tick, playing, onEvents, onV
             onChange={(e) => { onPlay(false); onTick(Number(e.target.value)); }} />
         </div>
         <span className="when"><b>Day {tick}</b> {date}</span>
+        {speed !== undefined && onSpeed && <Speed value={speed} onChange={onSpeed} />}
         {events.length > 0 && <Segmented label="Scenario" value={view} options={VIEWS} onChange={onView} />}
       </div>
     </div>

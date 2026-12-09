@@ -553,3 +553,9 @@ ul.p-list { list-style: disc; padding-top: 4px; }
 
 .fatal { position: fixed; inset: 0; margin: 0; display: grid; place-items: center; padding: 24px; color: #eb6263; text-align: center; }
 .cine-title .cine-order { margin: 2px 0 6px; font-size: clamp(18px, 2.1vw, 28px); line-height: 1.25; font-weight: 500; color: #fff; text-shadow: 0 1px 18px rgb(0 0 0 / 0.9); }
+.speed { display: inline-flex; gap: 1px; padding: 2px; border-radius: 999px; background: var(--control); }
+.speed button { padding: 3px 9px; border-radius: 999px; font: 500 11.5px/1.4 var(--mono); color: var(--muted); transition: color 0.2s, background 0.2s; }
+.speed button:hover { color: var(--foreground); }
+.speed button[aria-checked='true'] { background: var(--foreground); color: #111; }
+.cine-tools { display: flex; align-items: center; gap: 14px; }
+.app.cinema .dock .speed { display: none; }

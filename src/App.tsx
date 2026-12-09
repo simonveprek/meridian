@@ -9,6 +9,7 @@ import { deliveryEstimate } from './estimate';
 import { chokepointOf, mentionsIn, wordsOf } from './scene';
 import { epicentre } from './story';
 import type { Spot, Theatre } from './globe/war';
+import { PRESENTING, RECORDING, SPEEDS } from './presentation';
 import { NARRATION_PROMPT, engineStory, llmStory, sceneBeats, withScene } from './story';
 import type { Beat, Story } from './story';
 import { Cinema } from './ui/Cinema';
@@ -36,14 +37,15 @@ const readPage = (): Page => { const h = window.location.hash.replace(/^#\/?/, '
 const DAYS_PER_SECOND = 2.2;
 
 // An event reads as a war when its wording says so. Labour strikes and trade wars are not wars.
-const WAR = /\b(war|invasion|invades?|invaded|blockad(e|es|ed|ing)|armed conflict|military|naval|missiles?|air ?strikes?|bomb(s|ing|ed)?|attacks?|fighting|troops|army|navy|shelling)\b/i;
-const ATTACKS = /^\S+(\s+\S+)?\s+(attacks?|invades?|blockades?|blocks?|closes?|shuts?|mines?|seizes?|strikes?|bombs?|shells?|declares? war|launch(es)?)\b/;
-const ATTACKED = /\b(attacks?|invades?|invaded|blockades?|bombs?|shells?|strikes?|attack on|invasion of|blockade of|war (on|with|against)|against)\s+(the\s+)?$/;
+const WAR = /\b(war|invasion|invad(es?|ed|ing)|blockad(e|es|ed|ing)|armed conflict|military|naval|missiles?|air ?strikes?|bomb(s|ing|ed)?|attack(s|ed|ing)?|fighting|troops|army|navy|shelling)\b/i;
+const ATTACKS = /^\S+(\s+\S+)?\s+(attack(s|ed|ing)?|invad(es?|ed|ing)|blockad(es?|ed|ing)|blocks?|closes?|shuts?|mines?|seizes?|strikes?|bombs?|shells?|declares? war|launch(es)?)\b/;
+const ATTACKED = /\b(attack(s|ed|ing)?|invad(es?|ed|ing)|blockades?|bombs?|shells?|strikes?|attack on|invasion of|blockade of|war (on|with|against)|against)\s+(the\s+)?$/;
 const DEFENDS = /^\S+(\s+\S+)?\s+(defends?|helps?|supports?|joins?|intervenes?|backs?|sends?)\b/;
 const NOT_WAR = /\b(trade war|price war|tariff war)\b/i;
 /** Who is drawn defending a country when the scenario names no ally. A visual assumption, not a modelled one. */
 const ASSUMED_ALLY: Record<string, string[]> = { TWN: ['USA'], JPN: ['USA'], KOR: ['USA'], DEU: ['USA'], FRA: ['USA'], NLD: ['USA'], CZE: ['USA'] };
 const CINEMA_SPEED = 2.4;
+const SHOW_SPEED = PRESENTING || RECORDING;
 const THEME = {
   accent: '#ffffff',
   glow: ['#ffffff', '#9a9a9a', '#d6d6d6', '#6e6e6e'] as [string, string, string, string],
@@ -75,7 +77,12 @@ export function App({ initial }: { initial: RunSet }) {
   const [beat, setBeat] = useState<Beat | null>(null);
   const [narration, setNarration] = useState<{ set: RunSet; story: Story } | null>(null);
   const [writing, setWriting] = useState(false);
-  const director = useRef({ next: 0, holdUntil: 0, holding: null as Beat | null, country: null as string | null });
+  // `hold` is how long the current caption still stays up, in milliseconds of playback time.
+  const director = useRef({ next: 0, hold: 0, holding: null as Beat | null, country: null as string | null });
+  // Presentation mode can run the whole playback 5, 10 or 20 times faster.
+  const [speed, setSpeed] = useState(1);
+  const speedRef = useRef(speed);
+  speedRef.current = speed;
   const shown = runSet.events;
   const quiet = shown.length === 0;
   const run = runSet.runs[quiet ? 'baseline' : view];
@@ -175,11 +182,12 @@ export function App({ initial }: { initial: RunSet }) {
     const step = (now: number) => {
       const dt = Math.max(0, Math.min(0.1, (now - last) / 1000)); // rAF time can precede performance.now()
       last = now;
-      let rate = DAYS_PER_SECOND;
+      const fast = speedRef.current;
+      let rate = DAYS_PER_SECOND * fast;
       if (cinemaRef.current) {
         const d = director.current;
         const beats = storyRef.current.beats;
-        if (now < d.holdUntil) rate *= d.holding?.kind === 'title' ? 0 : 0.1;
+        if (d.hold > 0) { d.hold -= dt * 1000 * fast; rate *= d.holding?.kind === 'title' ? 0 : 0.1; }
         else {
           rate *= CINEMA_SPEED; // between turning points the days run fast
           if (d.holding) {
@@ -199,7 +207,7 @@ export function App({ initial }: { initial: RunSet }) {
           if (b && b.kind !== 'outro' && clock.current >= b.tick) {
             d.next++;
             d.holding = b;
-            d.holdUntil = now + 1900 + b.text.length * 32;
+            d.hold = 1900 + b.text.length * 32;
             setBeat(b);
             // The stop's country comes forward: outline, labelled sites, and the lanes that feed and leave it.
             const lit = b.kind === 'beat' ? globe.spotlight(b.countryId ?? null) : 1.5;
@@ -236,12 +244,12 @@ export function App({ initial }: { initial: RunSet }) {
 
   const changeEvents = (next: WorldEvent[]) => setEvents(next);
 
-  const exitCinema = () => { globe?.setDrift(false); if (cinemaRef.current) globe?.spotlight(null); setCinema(false); setBeat(null); director.current.holding = null; director.current.holdUntil = 0; };
+  const exitCinema = () => { globe?.setDrift(false); if (cinemaRef.current) globe?.spotlight(null); setCinema(false); setBeat(null); director.current.holding = null; director.current.hold = 0; };
   const startCinema = () => {
     select(null, false);
     setOpen({ impact: false, log: false, layers: false, conflicts: false });
     // A short beat of black-bar silence first, so the new run's script is in place before the title.
-    director.current = { next: 0, holdUntil: performance.now() + 300, holding: null, country: null };
+    director.current = { next: 0, hold: 300, holding: null, country: null };
     globe?.setDrift(true);
     setBeat(null);
     setTick(0);
@@ -295,6 +303,7 @@ export function App({ initial }: { initial: RunSet }) {
       const el = e.target as HTMLElement;
       if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || page !== 'globe') return;
       if (e.code === 'Space') { e.preventDefault(); if (!playing && clock.current >= HORIZON) setTick(0); setPlaying((p) => !p); }
+      if (SHOW_SPEED && /^Digit[1-4]$/.test(e.code)) { setSpeed(SPEEDS[Number(e.code.slice(5)) - 1]); return; }
       if (e.code === 'ArrowRight') { setPlaying(false); setTick(Math.floor(clock.current) + 1); }
       if (e.code === 'ArrowLeft') { setPlaying(false); setTick(Math.floor(clock.current) - 1); }
       if (e.code === 'Escape' && cinemaRef.current) { exitCinema(); return; }
@@ -317,6 +326,8 @@ export function App({ initial }: { initial: RunSet }) {
           <div className="top-left">
             <button className="brand" onClick={() => { if (!onGlobe) { setPage('globe'); return; } select(null); globe?.resetView(); }} title={onGlobe ? 'Reset the view' : 'Back to the globe'}>Meridian</button>
             <Segmented label="Page" value={page} options={PAGES} onChange={setPage} />
+            {engine.recorded && <span className="engine-tag" title="Every answer is replayed from a recorded session of the real engine. No backend or model is called.">Presentation mode · recorded run</span>}
+            {RECORDING && <span className="engine-tag mock">Recording</span>}
             {engine.source === 'mock' && <span className="engine-tag mock" title={engine.reason}>{engine.label}</span>}
           </div>
           {onGlobe && (
@@ -349,10 +360,10 @@ export function App({ initial }: { initial: RunSet }) {
           </>
         )}
 
-        <Cinema on={cinema && onGlobe} beat={beat} story={story} writing={writing} world={world} run={run} base={runSet.runs.baseline} events={shown} tick={tick} globe={globe} estimate={estimate} onExit={exitCinema} />
+        <Cinema on={cinema && onGlobe} beat={beat} story={story} writing={writing} world={world} run={run} base={runSet.runs.baseline} events={shown} tick={tick} globe={globe} estimate={estimate} onExit={exitCinema} speed={SHOW_SPEED ? speed : undefined} onSpeed={setSpeed} />
 
         <div hidden={!onGlobe}>
-          <Bar events={events} view={view} tick={tick} playing={playing} seed={seed}
+          <Bar events={events} view={view} tick={tick} playing={playing} seed={seed} speed={SHOW_SPEED ? speed : undefined} onSpeed={setSpeed}
             status={sim.error ?? (sim.progress !== null ? `Simulating in the engine… ${Math.round(sim.progress * 100)}%` : estimateText)}
             action={proposal?.edgeIdx != null && sim.progress === null && !sim.error ? { label: applied ? 'Undo' : 'Use this route', onClick: () => setApplied((a) => !a) } : null}
             onEvents={changeEvents} onView={setView} onTick={setTick} onPlay={setPlaying} />

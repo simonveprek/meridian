@@ -21,6 +21,7 @@ import { PRESETS } from './sim/scenarios';
 import type { Preset } from './sim/scenarios';
 import type { Run, RunSet, World, WorldEvent } from './sim/types';
 import { world as mockWorld } from './sim/world';
+import { PRESENTING, RECORDING, hasTape, loadTape, recordCall, replayCall } from './presentation';
 
 const API = ((import.meta.env.VITE_API_URL as string | undefined) ?? 'http://127.0.0.1:8080').replace(/\/$/, '');
 const USE_MOCK = import.meta.env.VITE_USE_MOCK === '1';
@@ -31,6 +32,8 @@ class HttpError extends Error {
 }
 
 async function call<T>(path: string, body?: unknown, timeoutMs = 0): Promise<T> {
+  // Presenting: the answer comes from the recording, and the backend is never contacted.
+  if (PRESENTING && hasTape()) return replayCall<T>(path, body);
   const res = await fetch(API + path, {
     method: body === undefined ? 'GET' : 'POST',
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
@@ -42,7 +45,9 @@ async function call<T>(path: string, body?: unknown, timeoutMs = 0): Promise<T> 
     try { const e = await res.json() as { error?: string; details?: string[] }; if (e.error) message = [e.error, ...(e.details ?? [])].join(' '); } catch { /* not JSON */ }
     throw new HttpError(res.status, message);
   }
-  return res.json() as Promise<T>;
+  const answer = await res.json() as T;
+  if (RECORDING) recordCall(path, body, answer);
+  return answer;
 }
 
 export interface Engine {
@@ -54,6 +59,8 @@ export interface Engine {
   llmAgents: boolean;
   /** Why the mock is in use, when it is. */
   reason?: string;
+  /** True when the answers come from a recorded session (presentation mode), not a live backend. */
+  recorded?: boolean;
 }
 
 // Live bindings, set by connect() before the first render.
@@ -73,6 +80,7 @@ async function adopt(ev: WireEvent): Promise<{ event: WorldEvent; validation: Ev
 
 export async function connect(): Promise<void> {
   if (USE_MOCK) { engine = { ...engine, reason: 'VITE_USE_MOCK=1' }; return; }
+  const taped = await loadTape();
   try {
     const health = await call<HealthResponse>('/api/health', undefined, 2500);
     const wire = await call<WireWorld>('/api/worlds/global-mvp-v1');
@@ -87,6 +95,7 @@ export async function connect(): Promise<void> {
     engine = {
       source: 'backend', llm: health.llmConfigured, llmAgents,
       label: `CASCADE ${health.engineVersion} · ${llmAgents ? `LLM agents (${health.agentModel})` : 'rule-based agents'}`,
+      recorded: taped,
     };
   } catch (err) {
     world = mockWorld; presets = PRESETS;

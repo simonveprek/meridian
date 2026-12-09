@@ -203,3 +203,18 @@ setup and usage are at the top of the script.
 - The method page quotes the engine's default constants; if they change in
   `backend/crates/engine`, update `src/pages/Method.tsx` with them.
 - The Codex provider has no automated tests.
+
+## Presentation mode
+
+For a talk, the app can replay one recorded session of the real engine instead of calling it: no backend, no language model, nothing to wait for.
+
+```bash
+VITE_PRESENTATION=1 npm run dev
+```
+
+- Whatever is typed is read as *"I want to order a gift for my girlfriend from China, but China attacked Taiwan"*.
+- The playback gets 1×, 5×, 10× and 20× (keys `1` to `4`).
+- `?present=1` in the address turns it on for one visit, `?present=0` turns it off.
+- To record again, start the backend and run `VITE_PRESENTATION=record npm run dev`, type anything, approve it and wait for the narration. The answers land in `public/presentation.json.gz`.
+
+The landing page lives in `site/` (Next.js). Pushing to `main` publishes it to GitHub Pages, with the app in presentation mode under `/app/`.
