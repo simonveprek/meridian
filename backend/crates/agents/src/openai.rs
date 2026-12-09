@@ -1,4 +1,7 @@
 //! Minimal `OpenAI` Responses API client (structured outputs + function calling).
+//!
+//! With `LLM_PROVIDER=codex` the same structured calls go through the Codex CLI (`codex exec`),
+//! which is signed in with a `ChatGPT` account, so no API key is needed.
 
 use std::time::Duration;
 
@@ -16,7 +19,18 @@ pub struct OpenAiConfig {
     pub reasoning_effort: Option<String>,
     pub timeout: Duration,
     pub max_concurrency: usize,
+    /// Path of the Codex CLI. When set, calls run through `codex exec` instead of the HTTP API.
+    pub codex_bin: Option<String>,
+    /// Let the economic agents call Codex too. Off by default: one adaptive run makes ~130 calls,
+    /// which exhausts a ChatGPT plan's usage limit. The interpreter and analyst always use it.
+    pub codex_agents: bool,
 }
+
+/// Agent model name reported when LLM agents are switched off for the Codex provider.
+pub const RULES_ONLY: &str = "rule-based";
+
+/// Model name reported when Codex picks its own default model.
+pub const CODEX_DEFAULT_MODEL: &str = "codex-default";
 
 impl Default for OpenAiConfig {
     fn default() -> Self {
@@ -28,6 +42,8 @@ impl Default for OpenAiConfig {
             reasoning_effort: Some("low".into()),
             timeout: Duration::from_secs(60),
             max_concurrency: 8,
+            codex_bin: None,
+            codex_agents: false,
         }
     }
 }
@@ -37,14 +53,32 @@ impl OpenAiConfig {
     pub fn from_env() -> Self {
         let d = Self::default();
         let var = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
-        let model = var("OPENAI_MODEL").unwrap_or(d.model);
+        let codex_bin = match var("LLM_PROVIDER").as_deref() {
+            Some("codex" | "chatgpt") => Some(var("CODEX_BIN").unwrap_or_else(|| "codex".into())),
+            _ => None,
+        };
+        let model = if codex_bin.is_some() {
+            var("CODEX_MODEL").unwrap_or_else(|| CODEX_DEFAULT_MODEL.into())
+        } else {
+            var("OPENAI_MODEL").unwrap_or(d.model)
+        };
         Self {
             api_key: var("OPENAI_API_KEY"),
             base_url: var("OPENAI_BASE_URL")
                 .unwrap_or(d.base_url)
                 .trim_end_matches('/')
                 .to_string(),
-            agent_model: var("OPENAI_AGENT_MODEL").unwrap_or_else(|| model.clone()),
+            codex_agents: var("CODEX_AGENTS").is_some_and(|v| v == "1" || v == "true"),
+            agent_model: if codex_bin.is_some() {
+                if var("CODEX_AGENTS").is_some_and(|v| v == "1" || v == "true") {
+                    model.clone()
+                } else {
+                    RULES_ONLY.into()
+                }
+            } else {
+                var("OPENAI_AGENT_MODEL").unwrap_or_else(|| model.clone())
+            },
+            codex_bin,
             model,
             reasoning_effort: match var("OPENAI_REASONING_EFFORT").as_deref() {
                 Some("none" | "off") => None,
@@ -144,7 +178,115 @@ impl OpenAiClient {
     }
 
     pub const fn is_configured(&self) -> bool {
-        self.config.api_key.is_some()
+        self.config.api_key.is_some() || self.config.codex_bin.is_some()
+    }
+
+    /// True when calls go through the Codex CLI (no function calling, structured output only).
+    pub const fn uses_codex(&self) -> bool {
+        self.config.codex_bin.is_some()
+    }
+
+    /// One structured call through `codex exec`: the prompt on stdin, the reply constrained by
+    /// `--output-schema`. Codex runs read-only in an empty directory and is killed on timeout.
+    async fn codex_structured(
+        &self,
+        bin: &str,
+        model: &str,
+        instructions: &str,
+        input: &Value,
+        schema: &Value,
+    ) -> Result<(Value, Response), LlmError> {
+        use tokio::io::AsyncWriteExt;
+
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("cascade-codex-{}-{n}", std::process::id()));
+        let io = |e: std::io::Error| LlmError::Transport(format!("codex: {e}"));
+        tokio::fs::create_dir_all(&dir).await.map_err(io)?;
+        let schema_path = dir.join("schema.json");
+        let out_path = dir.join("reply.json");
+        tokio::fs::write(&schema_path, schema.to_string())
+            .await
+            .map_err(io)?;
+
+        let input_text = input
+            .as_str()
+            .map_or_else(|| input.to_string(), str::to_string);
+        let prompt = format!(
+            "{instructions}\n\nDo not run commands, read files or use any tools. Everything you need is below. \
+             Reply with only the JSON object required by the output schema.\n\n{input_text}"
+        );
+
+        let mut cmd = tokio::process::Command::new(bin);
+        cmd.arg("exec")
+            .args([
+                "--sandbox",
+                "read-only",
+                "--skip-git-repo-check",
+                "--ephemeral",
+                "--ignore-rules",
+            ])
+            .arg("--output-schema")
+            .arg(&schema_path)
+            .arg("-o")
+            .arg(&out_path)
+            .arg("-C")
+            .arg(&dir);
+        if let Some(effort) = &self.config.reasoning_effort {
+            cmd.arg("-c")
+                .arg(format!("model_reasoning_effort={effort}"));
+        }
+        if model != CODEX_DEFAULT_MODEL {
+            cmd.arg("-m").arg(model);
+        }
+        cmd.arg("-")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped())
+            .kill_on_drop(true);
+
+        let run = async {
+            let mut child = cmd.spawn().map_err(io)?;
+            if let Some(mut stdin) = child.stdin.take() {
+                stdin.write_all(prompt.as_bytes()).await.map_err(io)?;
+            }
+            child.wait_with_output().await.map_err(io)
+        };
+        let result = tokio::time::timeout(self.config.timeout, run).await;
+        let reply = tokio::fs::read_to_string(&out_path).await;
+        let _ = tokio::fs::remove_dir_all(&dir).await;
+
+        let output = result.map_err(|_| LlmError::Timeout(self.config.timeout))??;
+        if !output.status.success() {
+            let err = String::from_utf8_lossy(&output.stderr);
+            let tail: String = err
+                .chars()
+                .rev()
+                .take(600)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect();
+            return Err(LlmError::Api {
+                status: 502,
+                body: format!("codex exited with {}: {tail}", output.status),
+            });
+        }
+        let text = reply.map_err(|e| LlmError::Malformed(format!("codex wrote no reply: {e}")))?;
+        let parsed: Value = serde_json::from_str(text.trim()).map_err(|e| {
+            LlmError::Malformed(format!(
+                "{e}: {}",
+                text.chars().take(300).collect::<String>()
+            ))
+        })?;
+        let raw = json!({ "output_text": text, "usage": null, "provider": "codex" });
+        Ok((
+            parsed,
+            Response {
+                id: format!("codex-{n}"),
+                raw,
+            },
+        ))
     }
 
     /// Add the reasoning parameter when configured.
@@ -215,6 +357,11 @@ impl OpenAiClient {
         schema: Value,
         max_output_tokens: u32,
     ) -> Result<(Value, Response), LlmError> {
+        if let Some(bin) = self.config.codex_bin.clone() {
+            return self
+                .codex_structured(&bin, model, instructions, &input, &schema)
+                .await;
+        }
         let body = self.with_reasoning(json!({
             "model": model,
             "instructions": instructions,

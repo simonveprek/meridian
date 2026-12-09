@@ -205,6 +205,14 @@ pub async fn decide(
     let started = Instant::now();
     let model = client.config.agent_model.clone();
     let instructions = instructions(obs);
+    if client.uses_codex() && !client.config.codex_agents {
+        return Err(LlmError::Malformed(
+            "LLM agents are off for the Codex provider (set CODEX_AGENTS=1 to enable)".into(),
+        ));
+    }
+    if client.uses_codex() {
+        return decide_single_shot(client, obs, &model, &instructions, started).await;
+    }
     let tools = tools();
     let mut previous: Option<String> = None;
     let mut input = json!([{ "role": "user", "content": opening_message(obs) }]);
@@ -286,6 +294,58 @@ pub async fn decide(
     Err(LlmError::Malformed(
         "agent did not submit a decision".into(),
     ))
+}
+
+/// Codex has no function calling, so the agent gets everything the tools would return up front
+/// and answers once with the `submit_decision` payload. The engine validates it as usual.
+async fn decide_single_shot(
+    client: &OpenAiClient,
+    obs: &AgentObservation,
+    model: &str,
+    instructions: &str,
+    started: Instant,
+) -> Result<ProposedDecision, LlmError> {
+    let schema = tools()
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|t| t["name"] == "submit_decision")
+        .map(|t| t["parameters"].clone())
+        .unwrap_or(Value::Null);
+    let input = format!(
+        "{opening}\n\nAlternatives (candidate relations you may switch volume to): {alts}\n\
+         Market summary: {market}\nRecent log entries relevant to you: {log}\n\n\
+         There are no tools in this mode. Reply with your decision: `actions` and `rationale`. \
+         Set the fields an action type does not use to null.",
+        opening = opening_message(obs),
+        alts = compact(&obs.alternatives),
+        market = compact(&obs.market),
+        log = compact(&obs.recent_records),
+    );
+    let (args, _) = client
+        .structured(model, instructions, json!(input), "decision", schema, 4000)
+        .await?;
+    let actions: Vec<AgentAction> = args["actions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(parse_action)
+        .collect::<Result<_, _>>()
+        .map_err(LlmError::Malformed)?;
+    Ok(ProposedDecision {
+        agent_id: obs.agent.id.clone(),
+        policy: DecisionPolicy::Llm,
+        actions: if actions.is_empty() {
+            vec![AgentAction::Hold]
+        } else {
+            actions
+        },
+        rationale: args["rationale"].as_str().unwrap_or_default().to_string(),
+        model: Some(model.to_string()),
+        fallback_reason: None,
+        latency_ms: Some(started.elapsed().as_millis() as u64),
+        tool_calls: 0,
+    })
 }
 
 #[cfg(test)]

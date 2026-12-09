@@ -1,0 +1,7 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "meridian", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev"], "port": 5173 },
+    { "name": "cascade-api", "runtimeExecutable": "sh", "runtimeArgs": ["-c", "cd backend && exec cargo run --release -p cascade-server"], "port": 8080 }
+  ]
+}
