@@ -1,35 +1,117 @@
-# Meridian
+<h1 align="center">Meridian</h1>
 
-A global supply-chain simulator. Describe an event in plain language ("a pandemic locks down
-electronics factories in Taiwan and China"), and watch it travel through a world of factories,
-ports, sea lanes and households on a 3D globe.
+<p align="center">
+  <b>A global supply-chain simulator.</b><br>
+  Describe an event in plain language and watch it travel through factories, ports, sea lanes and
+  households on a 3D globe.
+</p>
+
+<p align="center">
+  <img src="docs/media/hero.gif" alt="The Meridian globe: supply lanes, shipments and stressed regions" width="820">
+</p>
+
+<p align="center">
+  <img alt="Rust" src="https://img.shields.io/badge/engine-Rust-b7410e?logo=rust&logoColor=white">
+  <img alt="React" src="https://img.shields.io/badge/UI-React%2019-149eca?logo=react&logoColor=white">
+  <img alt="three.js" src="https://img.shields.io/badge/globe-three.js-000000?logo=threedotjs&logoColor=white">
+  <img alt="SQLite" src="https://img.shields.io/badge/store-SQLite-003b57?logo=sqlite&logoColor=white">
+  <img alt="Deterministic" src="https://img.shields.io/badge/runs-deterministic%20%26%20replayable-2ea44f">
+</p>
+
+<p align="center">
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#guided-playback">Guided playback</a> ·
+  <a href="#dig-into-a-result">Analytics</a> ·
+  <a href="#run-it">Run it</a> ·
+  <a href="backend/README.md">Backend (CASCADE)</a>
+</p>
 
 Meridian is the frontend. The simulation itself runs in **CASCADE**, the Rust backend in
 [`backend/`](backend/README.md).
 
+> [!NOTE]
 > The world is synthetic and calibrated, not real trade data. Results are illustrations of how
 > shocks propagate, not forecasts.
 
-## What it does
+## How it works
 
-- **Event in, consequences out.** Type an event or pick a preset. It is turned into structured
-  economic effects (capacity cuts, closed chokepoints, demand shifts), validated by the engine,
-  and simulated for 90 days.
-- **Three runs of the same world.** Every scenario is simulated without the shock (baseline),
-  with it (disrupted), and with companies adapting (adaptive), so each number has a reference.
-- **Globe.** 14 economies, 68 sites, about a thousand supply lanes across sea, air, road, rail and
-  pipeline, and 7 maritime chokepoints. Flows, shortages and country stress are drawn day by day.
-- **Guided playback.** After a simulation the camera travels to each turning point while a caption
-  explains what happened there, with local figures (demand met, output, hardest-hit sector,
-  weakest supply lane). A side panel charts the world economy against the no-shock run: household
-  demand met, industrial output, prices and trade volume, plus output by sector and the most
-  affected countries.
-- **Narration from the log.** The captions are written by an LLM from the engine's event log and
-  must cite log records. Without an LLM, they are built directly from the log.
-- **Analytics, country explorer, event log and a method page** for digging into a result.
+<img src="docs/media/compose.gif" alt="Typing 'The Suez Canal closes for a month', reviewing the interpreted event and running it" width="100%">
+
+1. **Describe an event** or pick a preset (pandemic in East Asia, Russian energy cut-off, European
+   airspace closure). It is turned into structured economic effects: capacity cuts, closed
+   chokepoints, slower or pricier lanes, demand shifts.
+2. **Review it.** "What happens" lists every effect and assumption the interpreter made. Hold the
+   button to run it.
+3. **The engine simulates 90 days, three times** for the same world: without the shock
+   (baseline), with it (disrupted), and with eight company agents adapting (adaptive), so every
+   number has a reference.
+4. **Watch the result**: guided playback, live charts, a log with causes, and analytics.
 
 **AI decides, the engine computes.** The LLM interprets events and explains results. Every number
 on screen comes from the deterministic engine.
+
+```mermaid
+flowchart LR
+    U([Your sentence]) --> I[Interpreter<br/>LLM or keywords]
+    I --> V{Engine<br/>validation}
+    V -->|valid event| S[Simulation<br/>baseline · disrupted · adaptive]
+    A[8 company agents<br/>LLM or rules] -->|proposed actions| V
+    S -->|frames, log, decisions| DB[(SQLite)]
+    DB --> G[Globe & playback]
+    DB --> N[Narration<br/>cites log records]
+    DB --> X[Analytics]
+```
+
+## Guided playback
+
+<img src="docs/media/playback.gif" alt="Guided playback of the East Asia pandemic: the camera flies to each turning point" width="100%">
+
+After a simulation the camera travels to each turning point while a caption explains what happened
+there, with local figures: demand met, output, hardest-hit sector, weakest supply lane. The side
+panel charts the world economy against the no-shock run: household demand met, industrial output,
+prices and trade volume, plus output by sector and the most affected countries.
+
+The captions are written by an LLM from the engine's event log and must cite log records. Without an
+LLM, they are built directly from the log.
+
+## The globe
+
+<img src="docs/media/globe.jpg" alt="The globe with sea, air and road lanes, chokepoints and stressed regions" width="100%">
+
+14 economies, 68 sites, about a thousand supply lanes across sea, air, road, rail and pipeline, and
+7 maritime chokepoints. Flows, shipments in transit, shortages and country stress are drawn day by
+day. Scrub the timeline or switch between the baseline, disrupted and adaptive runs at any moment.
+
+## Dig into a result
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/media/impact.jpg" alt="Impact panel: demand, output, prices and inventory against the baseline"></td>
+    <td width="50%"><img src="docs/media/log.jpg" alt="Event log with output changes, shortages, recoveries and agent decisions"></td>
+  </tr>
+  <tr>
+    <td><b>Impact.</b> Each indicator against the no-shock run, for the run you are viewing.</td>
+    <td><b>Log.</b> Every output change, shortage, recovery and agent decision, with its causes.</td>
+  </tr>
+</table>
+
+<img src="docs/media/analytics.png" alt="Analytics: headline numbers and key moments of the run" width="100%">
+
+**Analytics** puts the three runs side by side: worst day per indicator, key moments, every
+indicator over time, stress per country, output per sector, flow through each chokepoint, and what
+each agent proposed and what the engine accepted.
+
+<details>
+<summary><b>Show the full analytics page</b></summary>
+<br>
+<img src="docs/media/analytics-full.png" alt="The full analytics page with all sections open" width="100%">
+</details>
+
+<details>
+<summary><b>Method page</b></summary>
+<br>
+<img src="docs/media/method.png" alt="The method page: a working paper describing the model" width="100%">
+</details>
 
 ## Run it
 
@@ -59,10 +141,10 @@ with an amber "Mock engine" label.
 
 ### Frontend settings
 
-| Variable        | Default                 | Meaning                                    |
-| --------------- | ----------------------- | ------------------------------------------ |
-| `VITE_API_URL`  | `http://127.0.0.1:8080` | Where the CASCADE API lives                |
-| `VITE_USE_MOCK` | unset                   | Set to `1` to force the in-browser engine  |
+| Variable        | Default                 | Meaning                                   |
+| --------------- | ----------------------- | ----------------------------------------- |
+| `VITE_API_URL`  | `http://127.0.0.1:8080` | Where the CASCADE API lives               |
+| `VITE_USE_MOCK` | unset                   | Set to `1` to force the in-browser engine |
 
 ### LLM settings
 
@@ -78,6 +160,11 @@ With the Codex provider, each typed event costs one call and each simulation one
 The eight economic agents stay rule-based unless `CODEX_AGENTS=1`, because a single adaptive run
 makes about 130 agent calls and can exhaust a subscription's usage limit.
 
+> [!TIP]
+> Without an LLM the keyword interpreter understands modelled countries, sectors (energy, metals,
+> electronics, automotive, food, consumer goods) and chokepoints (Suez, Panama, Malacca, Hormuz),
+> for example "The Suez Canal closes for a month" or "Chip plants in Taiwan shut down for 6 weeks".
+
 ## Layout
 
 ```
@@ -91,18 +178,23 @@ src/
   sim/              shared types, sea lanes, presets and the mock engine
 backend/            CASCADE: engine, agents, Axum server (see its README)
 shared/             generated contract: OpenAPI, TypeScript types, a sample replay
+docs/media/         README GIFs and screenshots, and the script that records them
 ```
 
 ## Scripts
 
-| Command             | What it does                        |
-| ------------------- | ----------------------------------- |
-| `npm run dev`       | Start the app with hot reload       |
-| `npm run build`     | Typecheck and build to `dist/`      |
-| `npm run typecheck` | TypeScript only                     |
-| `npm run preview`   | Serve the production build          |
+| Command             | What it does                  |
+| ------------------- | ----------------------------- |
+| `npm run dev`       | Start the app with hot reload |
+| `npm run build`     | Typecheck and build to `dist/` |
+| `npm run typecheck` | TypeScript only               |
+| `npm run preview`   | Serve the production build    |
 
 Backend commands (tests, lint, contract export) are in [`backend/README.md`](backend/README.md).
+
+The README media is recorded from the running app with
+[`docs/media/record.mjs`](docs/media/record.mjs) (headless Chrome via Playwright, GIFs via ffmpeg);
+setup and usage are at the top of the script.
 
 ## Known limits
 
